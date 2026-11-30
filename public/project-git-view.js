@@ -91,7 +91,9 @@ function updateGitWorkspaceRepositories(project, body, repositories, selectedPat
       };
       return rank(a) - rank(b) || a.originalIndex - b.originalIndex;
     });
-  slot.innerHTML = gitWorkspaceRepositoriesHtml(ordered, selectedPath);
+  // Rewriting identical markup would still rebuild the buttons; skip it.
+  const html = gitWorkspaceRepositoriesHtml(ordered, selectedPath);
+  if (slot.innerHTML !== html) slot.innerHTML = html;
   slot.querySelectorAll('[data-repo-index]').forEach(button => {
     button.onclick = () => {
       const repo = ordered[Number(button.dataset.repoIndex)];
@@ -117,11 +119,36 @@ function renderProjectGitWorkspace(project, body) {
     button.onclick = () => {
       if (button.dataset.gitView === projectGitView(project)) return;
       setProjectGitView(project, button.dataset.gitView);
-      renderProjectGitWorkspace(project, body);
+      switchGitWorkspaceView(project, body);
     };
   });
 
-  const viewBody = body.querySelector('#git-workspace-view');
+  paintGitWorkspaceView(project, body.querySelector('#git-workspace-view'));
+}
+
+// Changing views keeps the repository row and view tabs in place, so they don't
+// blank out and reload. Only the panel below them is replaced.
+function switchGitWorkspaceView(project, body) {
+  const view = projectGitView(project);
+  body.querySelectorAll('.git-workspace-nav-btn').forEach((button) => {
+    const active = button.dataset.gitView === view;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', String(active));
+  });
+  // A new element (not a cleared one) disconnects the old view's body, so its
+  // late responses see body.isConnected === false and stop painting.
+  const previous = body.querySelector('#git-workspace-view');
+  const viewBody = document.createElement('div');
+  viewBody.className = 'git-workspace-view';
+  viewBody.id = 'git-workspace-view';
+  viewBody.setAttribute('role', 'tabpanel');
+  viewBody.setAttribute('aria-labelledby', `git-workspace-${view}-tab`);
+  previous.replaceWith(viewBody);
+  paintGitWorkspaceView(project, viewBody);
+}
+
+function paintGitWorkspaceView(project, viewBody) {
+  const view = projectGitView(project);
   if (view === 'worktrees') renderProjectWorktreesTab(project, viewBody);
   else if (view === 'history') renderProjectGitGraphTab(project, viewBody);
   else renderProjectGitTab(project, viewBody);

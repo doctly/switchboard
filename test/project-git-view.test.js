@@ -368,6 +368,57 @@ test('the Worktrees subview renders inside the Git panel without replacing navig
   assert.match(body.innerHTML, /git-workspace-subnav/);
 });
 
+test('switching Git views keeps the repository row and replaces only the view panel', () => {
+  const ctx = loadContext();
+  const replaced = [];
+  const oldView = { replaceWith(next) { replaced.push(next); } };
+  const tabs = ['changes', 'history', 'worktrees'].map(name => {
+    const attrs = {};
+    const classes = new Set();
+    return {
+      dataset: { gitView: name }, attrs, classes,
+      setAttribute(key, value) { attrs[key] = value; },
+      classList: { toggle(cls, on) { if (on) classes.add(cls); else classes.delete(cls); } },
+    };
+  });
+  const body = { innerHTML: '', querySelectorAll: () => tabs, querySelector: () => oldView };
+  ctx.document = { createElement: () => ({ attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } }) };
+  const hosts = [];
+  ctx.renderProjectGitTab = (project, host) => hosts.push(['changes', host]);
+  ctx.renderProjectGitGraphTab = (project, host) => hosts.push(['history', host]);
+  const project = { id: 'switch' };
+  ctx.renderProjectGitWorkspace(project, body);
+  body.innerHTML = 'header with repository buttons';
+
+  tabs[1].onclick();
+
+  assert.equal(body.innerHTML, 'header with repository buttons', 'the header is not rebuilt');
+  assert.equal(replaced.length, 1);
+  assert.equal(hosts.at(-1)[0], 'history');
+  assert.equal(hosts.at(-1)[1], replaced[0], 'History paints into the new panel');
+  assert.equal(replaced[0].attrs['aria-labelledby'], 'git-workspace-history-tab');
+  assert.equal(tabs[1].attrs['aria-selected'], 'true');
+  assert.ok(tabs[1].classes.has('active'));
+  assert.equal(tabs[0].attrs['aria-selected'], 'false');
+});
+
+test('the repository picker leaves unchanged buttons in place', () => {
+  const ctx = loadContext();
+  ctx.escapeAttr = value => String(value);
+  let writes = 0;
+  let markup = '';
+  const slot = {
+    get innerHTML() { return markup; },
+    set innerHTML(value) { writes++; markup = value; },
+    querySelectorAll: () => [],
+  };
+  const host = { isConnected: true, closest: () => ({ querySelector: () => slot }) };
+  const repos = [{ path: '/api', name: 'api-service' }];
+  ctx.updateGitWorkspaceRepositories({ id: 'p' }, host, repos, '/api', () => {});
+  ctx.updateGitWorkspaceRepositories({ id: 'p' }, host, repos, '/api', () => {});
+  assert.equal(writes, 1);
+});
+
 
 test('repository selection follows Changes, History and Worktrees, preserving attached aliases', () => {
   const ctx = loadContext();
