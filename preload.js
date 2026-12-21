@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('api', {
   refreshStats: () => ipcRenderer.invoke('refresh-stats'),
   getUsage: () => ipcRenderer.invoke('get-usage'),
   getCodexUsage: () => ipcRenderer.invoke('get-codex-usage'),
+  getAgyUsage: () => ipcRenderer.invoke('get-agy-usage'),
+  getSessionContext: (sessionId) => ipcRenderer.invoke('get-session-context', sessionId),
   getMemories: () => ipcRenderer.invoke('get-memories'),
   readMemory: (filePath) => ipcRenderer.invoke('read-memory', filePath),
   saveMemory: (filePath, content) => ipcRenderer.invoke('save-memory', filePath, content),

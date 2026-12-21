@@ -1379,6 +1379,59 @@ body { display: flex; flex-direction: column; }
   flex-shrink: 0;
 }
 
+.terminal-context-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px 2px 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,0.08);
+  background: rgba(255,255,255,0.03);
+  color: #9a9ab4;
+  font-size: 11px;
+  font-family: 'SF Mono', 'Fira Code', Menlo, monospace;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.terminal-context-chip:hover {
+  border-color: rgba(255,255,255,0.16);
+  background: rgba(255,255,255,0.06);
+  color: #d4d4e4;
+}
+
+.terminal-context-chip .ctx-ring {
+  flex-shrink: 0;
+}
+
+.terminal-context-chip .ctx-ring-track {
+  stroke: rgba(255,255,255,0.12);
+}
+
+.terminal-context-chip .ctx-ring-fill {
+  stroke: #7c86ff;
+  transition: stroke-dashoffset 0.25s ease, stroke 0.2s ease;
+}
+
+.terminal-context-chip.ctx-mid {
+  color: #e0b85c;
+  border-color: rgba(214,165,60,0.28);
+}
+
+.terminal-context-chip.ctx-mid .ctx-ring-fill {
+  stroke: #d6a53c;
+}
+
+.terminal-context-chip.ctx-high {
+  color: #ee8262;
+  border-color: rgba(229,113,77,0.35);
+}
+
+.terminal-context-chip.ctx-high .ctx-ring-fill {
+  stroke: #e5714d;
+}
+
 #terminal-header-status {
   font-size: 11px;
   display: flex;
@@ -4441,6 +4494,7 @@ body { display: flex; flex-direction: column; }
 }
 
 .quota-group-codex .quota-runtime-icon { color: #10a37f; }
+.quota-group-agy .quota-runtime-icon { color: #4f8ff7; }
 
 /* Bars are tinted by the CLI that reported them too — the label alone
    ("Week") is ambiguous once two CLIs are on the bar. */
@@ -4448,6 +4502,11 @@ body { display: flex; flex-direction: column; }
 .quota-item-codex .quota-fill { background: #10a37f; }
 .quota-item-codex .quota-fill.quota-mid { background: #d6a53c; }
 .quota-item-codex .quota-fill.quota-high { background: #e5714d; }
+
+.quota-item-agy .quota-label { color: #4f8ff7; }
+.quota-item-agy .quota-fill { background: #4f8ff7; }
+.quota-item-agy .quota-fill.quota-mid { background: #d6a53c; }
+.quota-item-agy .quota-fill.quota-high { background: #e5714d; }
 
 /* Plan, credit balance and reset credits — codex reports these, Claude does not. */
 .usage-account-facts {

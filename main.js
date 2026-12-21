@@ -11,6 +11,7 @@ const { fetchAndTransformUsage } = require('./claude-auth');
 const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const { readHead } = require('./jsonl-scan');
 const codexAuth = require('./codex-auth');
+const agyAuth = require('./agy-auth');
 
 // SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
 // db.js puts switchboard.db under it, and pointing userData there gives the
@@ -89,7 +90,7 @@ const {
 const dbModule = require('./db');
 
 const { getHarness, DEFAULT_HARNESS, transcriptPath, availableHarnesses, allHarnesses, progressBusyState,
-        parseStatusReport, harnessForFolder: getHarnessForFolder } = require('./harnesses');
+        parseStatusReport, readContextUsage, harnessForFolder: getHarnessForFolder } = require('./harnesses');
 const claudeHarness = getHarness(DEFAULT_HARNESS);
 const PROJECTS_DIR = claudeHarness.sessionsRoot();
 const PLANS_DIR = path.join(os.homedir(), '.claude', 'plans');
@@ -825,6 +826,38 @@ ipcMain.handle('get-codex-usage', async () => {
   } catch (err) {
     log.error('Error fetching codex usage:', err);
     return {};
+  }
+});
+
+// --- IPC: get-agy-usage --- (Antigravity CLI account quota)
+ipcMain.handle('get-agy-usage', async () => {
+  if (!harnessEnabled('agy')) return {};
+  try {
+    return await agyAuth.fetchAndTransformUsage() || {};
+  } catch (err) {
+    log.error('Error fetching agy usage:', err);
+    return {};
+  }
+});
+
+// --- IPC: get-session-context --- (latest context window usage from transcript tail)
+ipcMain.handle('get-session-context', (_event, sessionId) => {
+  if (!sessionId) return null;
+  try {
+    const cached = getCachedSession(sessionId);
+    if (cached) return readContextUsage(cached);
+    const live = activeSessions.get(sessionId);
+    if (live && !live.isPlainTerminal) {
+      return readContextUsage({
+        sessionId: live.realSessionId || sessionId,
+        runtime: live.runtime || DEFAULT_HARNESS,
+        folder: live.projectFolder || null,
+      });
+    }
+    return null;
+  } catch (err) {
+    log.debug('[context] failed to read context usage:', err?.message || err);
+    return null;
   }
 });
 

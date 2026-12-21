@@ -3,6 +3,7 @@
 
 let cachedUsage = null;
 let cachedCodexUsage = null;
+let cachedAgyUsage = null;
 
 async function loadStats() {
   statsViewerBody.innerHTML = '';
@@ -18,6 +19,7 @@ async function loadStats() {
   // Codex usage is a plain API read, so it runs alongside the Claude refresh
   // (which spawns a PTY) rather than after it.
   const codexPromise = (window.api.getCodexUsage?.() ?? Promise.resolve({})).catch(() => ({}));
+  const agyPromise = (window.api.getAgyUsage?.() ?? Promise.resolve({})).catch(() => ({}));
 
   try {
     const result = await window.api.refreshStats();
@@ -36,6 +38,10 @@ async function loadStats() {
   try { codexUsage = await codexPromise; } catch {}
   if (codexUsage && Object.keys(codexUsage).length) cachedCodexUsage = codexUsage;
 
+  let agyUsage = {};
+  try { agyUsage = await agyPromise; } catch {}
+  if (agyUsage && Object.keys(agyUsage).length) cachedAgyUsage = agyUsage;
+
   statsViewerBody.innerHTML = '';
 
   if (statsError) {
@@ -48,7 +54,7 @@ async function loadStats() {
 
   // Codex counts here too — a Codex-only user has no Claude stats cache, and
   // bailing on that alone would hide their rate limits entirely.
-  if (!stats && !Object.keys(usage).length && !Object.keys(codexUsage || {}).length) {
+  if (!stats && !Object.keys(usage).length && !Object.keys(codexUsage || {}).length && !Object.keys(agyUsage || {}).length) {
     if (!statsError) statsViewerBody.innerHTML = '<div class="plans-empty">No stats data found. Run some sessions first.</div>';
     return;
   }
@@ -82,6 +88,14 @@ async function loadStats() {
       runtime: 'codex',
       title: 'Codex Rate Limits',
       refetch: () => window.api.getCodexUsage(),
+    });
+  }
+
+  if (agyUsage && (agyUsage.limits?.length || agyUsage._error || agyUsage._rateLimited)) {
+    buildUsageSection(agyUsage, {
+      runtime: 'agy',
+      title: 'Antigravity Rate Limits',
+      refetch: () => window.api.getAgyUsage(),
     });
   }
 
@@ -126,7 +140,9 @@ function buildUsageSection(usage, { runtime = 'claude', title: titleText = 'Rate
     try {
       const freshUsage = await refetch();
       if (freshUsage && Object.keys(freshUsage).length) {
-        if (runtime === 'codex') cachedCodexUsage = freshUsage; else cachedUsage = freshUsage;
+        if (runtime === 'codex') cachedCodexUsage = freshUsage;
+        else if (runtime === 'agy') cachedAgyUsage = freshUsage;
+        else cachedUsage = freshUsage;
         buildUsageSection(freshUsage, { runtime, title: titleText, refetch });
       }
     } catch {}

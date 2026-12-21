@@ -459,6 +459,24 @@ function toViewerEntries(entries) {
   return out;
 }
 
+/** Latest context-window usage from the tail of an agy transcript.jsonl. */
+function readContextUsage(filePath, { readTailLines, inferContextWindow }) {
+  for (const line of readTailLines(filePath)) {
+    let entry;
+    try { entry = JSON.parse(line); } catch { continue; }
+    if (entry?.type !== 'PLANNER_RESPONSE') continue;
+    const input = typeof entry.input_tokens === 'number' ? entry.input_tokens : 0;
+    const cacheRead = typeof entry.cache_read_tokens === 'number' ? entry.cache_read_tokens : 0;
+    const contextTokens = input + cacheRead;
+    if (contextTokens <= 0) continue;
+    const model = typeof entry.model === 'string' ? entry.model : '';
+    const contextWindow = inferContextWindow(model, contextTokens);
+    const percent = contextWindow ? Math.min(100, Math.round((contextTokens / contextWindow) * 100)) : null;
+    return { contextTokens, contextWindow, percent, model };
+  }
+  return null;
+}
+
 // --- New-session detection ---
 //
 // `agy` mints its own conversation UUID on new sessions and does not take a
@@ -667,7 +685,7 @@ module.exports = {
   listFolders, folderPath, folderForProject, folderFromWatchEvent,
   listTranscripts, sessionIdFromPath, transcriptPath,
   deriveProjectPath,
-  extractUserRequest, readSessionFile, toViewerEntries,
+  extractUserRequest, readSessionFile, toViewerEntries, readContextUsage,
   needsIdDetection, launchLogFile, readLogConversationIds, readLaunchSignals, matchesLaunch, isExactLaunchMatch,
   parseTitleState, classifyNotification,
   buildLaunchArgs,

@@ -29,6 +29,7 @@
 //   readSessionTitles()        optional Map<sessionId, title> from that index
 //   buildLaunchArgs({ sessionId, isNew, options }) → argv after the binary
 
+const fs = require('fs');
 const claude = require('./claude');
 const codex = require('./codex');
 const agy = require('./agy');
@@ -138,8 +139,68 @@ function parseStatusReport(payload) {
   };
 }
 
+/**
+ * Read the last chunk of a JSONL transcript and return complete lines in
+ * reverse order (newest first), keeping reads bounded for large sessions.
+ */
+function readTailLines(filePath, maxBytes = 256 * 1024) {
+  let fd = null;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const stat = fs.fstatSync(fd);
+    if (!stat.size) return [];
+    const readSize = Math.min(stat.size, maxBytes);
+    const offset = stat.size - readSize;
+    const buf = Buffer.allocUnsafe(readSize);
+    const bytes = fs.readSync(fd, buf, 0, readSize, offset);
+    let text = buf.toString('utf8', 0, bytes);
+    if (offset > 0) {
+      const nl = text.indexOf('\n');
+      text = nl >= 0 ? text.slice(nl + 1) : '';
+    }
+    return text.split('\n').filter(Boolean).reverse();
+  } catch {
+    return [];
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch {} }
+  }
+}
+
+/**
+ * Estimate a model's context window size when the transcript doesn't record
+ * one explicitly (Codex provides `model_context_window`; Claude/AGY do not).
+ */
+function inferContextWindow(model, contextTokens = 0) {
+  const m = String(model || '').toLowerCase();
+  let win = null;
+  if (/\[1m\]/.test(m) || /^gemini/.test(m)) {
+    win = 1_000_000;
+  } else if (/claude-(?:opus|sonnet)-(?:4[.-]6|[5-9])/.test(m)) {
+    win = 1_000_000;
+  } else if (/claude/.test(m)) {
+    win = 200_000;
+  }
+  if (win && contextTokens > win) {
+    if (contextTokens <= 1_000_000) win = 1_000_000;
+    else if (contextTokens <= 2_000_000) win = 2_000_000;
+    else win = null;
+  }
+  return win;
+}
+
+/** Read latest context-window usage for a cached/active session row. */
+function readContextUsage(row) {
+  if (!row) return null;
+  const h = getHarness(row.runtime);
+  if (!h?.readContextUsage) return null;
+  const filePath = h.transcriptPath(row);
+  if (!filePath) return null;
+  return h.readContextUsage(filePath, { readTailLines, inferContextWindow });
+}
+
 module.exports = {
   HARNESSES, DEFAULT_HARNESS, progressBusyState, parseStatusReport,
   getHarness, allHarnesses, availableHarnesses,
   harnessForFolder, transcriptPath,
+  readTailLines, inferContextWindow, readContextUsage,
 };

@@ -7,7 +7,7 @@ const { pathToFileURL } = require('url');
 const { DatabaseSync } = require('node:sqlite');
 
 const agy = require('../harnesses/agy');
-const { parseStatusReport, getHarness, harnessForFolder } = require('../harnesses');
+const { parseStatusReport, getHarness, harnessForFolder, readContextUsage } = require('../harnesses');
 const { selectPendingLaunchMatches } = require('../session-launch');
 
 const ID = 'c3f0c846-3f10-4d48-9f39-4260ce514536';
@@ -374,4 +374,36 @@ test('parseStatusReport parses OSC 7501 Program Status Protocol payloads', () =>
   assert.equal(parseStatusReport('state=idle').state, 'idle');
   assert.equal(parseStatusReport('state=error').state, 'idle');
   assert.equal(parseStatusReport('?'), null);
+});
+
+test('readContextUsage reads latest context tokens and window across agy, claude, and codex', () => {
+  withAgyHome({
+    rows: [{ id: ID, title: 'Ctx', cwd: '/Users/me/proj' }],
+    transcripts: {
+      [ID]: [
+        { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-21T16:44:01Z', content: 'hi' },
+        { step_index: 1, type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high', input_tokens: 13000, cache_read_tokens: 0, output_tokens: 400 },
+        { step_index: 2, type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high', input_tokens: 3000, cache_read_tokens: 475000, output_tokens: 500 },
+      ],
+    },
+  }, ({ homeDir, files }) => {
+    const agyCtx = readContextUsage({ runtime: 'agy', sessionId: ID, sessionFile: files[ID] });
+    assert.deepEqual(agyCtx, { contextTokens: 478000, contextWindow: 1_000_000, percent: 48, model: 'gemini-4-neon-high' });
+
+    const claudeFile = path.join(homeDir, 'claude.jsonl');
+    fs.writeFileSync(claudeFile, JSON.stringify({
+      type: 'assistant',
+      message: { role: 'assistant', model: 'claude-opus-5-5', usage: { input_tokens: 10, cache_creation_input_tokens: 990, cache_read_input_tokens: 311000 } },
+    }) + '\n');
+    const claudeCtx = readContextUsage({ runtime: 'claude', sessionId: 'c1', sessionFile: claudeFile });
+    assert.deepEqual(claudeCtx, { contextTokens: 312000, contextWindow: 1_000_000, percent: 31, model: 'claude-opus-5-5' });
+
+    const codexFile = path.join(homeDir, 'rollout.jsonl');
+    fs.writeFileSync(codexFile, JSON.stringify({
+      type: 'event_msg',
+      payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 190000, cached_input_tokens: 185000 }, model_context_window: 475000 } },
+    }) + '\n');
+    const codexCtx = readContextUsage({ runtime: 'codex', sessionId: 'x1', sessionFile: codexFile });
+    assert.deepEqual(codexCtx, { contextTokens: 190000, contextWindow: 475000, percent: 40, model: '' });
+  });
 });

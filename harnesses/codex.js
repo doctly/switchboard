@@ -393,6 +393,25 @@ function toViewerEntries(entries) {
   return out;
 }
 
+/** Latest context-window usage from the tail of a Codex rollout. */
+function readContextUsage(filePath, { readTailLines }) {
+  for (const line of readTailLines(filePath)) {
+    let entry;
+    try { entry = JSON.parse(line); } catch { continue; }
+    if (entry?.type !== 'event_msg' || entry?.payload?.type !== 'token_count') continue;
+    const info = entry.payload.info;
+    const last = info?.last_token_usage;
+    if (!last || typeof last.input_tokens !== 'number' || last.input_tokens <= 0) continue;
+    const contextTokens = last.input_tokens;
+    const contextWindow = typeof info.model_context_window === 'number' && info.model_context_window > 0
+      ? info.model_context_window
+      : null;
+    const percent = contextWindow ? Math.min(100, Math.round((contextTokens / contextWindow) * 100)) : null;
+    return { contextTokens, contextWindow, percent, model: '' };
+  }
+  return null;
+}
+
 // --- New-session detection ---
 //
 // codex will not accept a pre-assigned session id, and writes no transcript at
@@ -685,5 +704,5 @@ module.exports = {
   available, codexHome, sessionsRoot, listFolders, folderPath, folderForProject, folderFromWatchEvent,
   listTranscripts, sessionIdFromPath, transcriptPath, isSubagentMeta,
   deriveProjectPath,
-  readSessionFile, toViewerEntries,
+  readSessionFile, toViewerEntries, readContextUsage,
 };
