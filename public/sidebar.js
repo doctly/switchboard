@@ -298,16 +298,17 @@ function preserveSidebarDomState(fromEl, toEl) {
   return true;
 }
 
-function labelSidebarButtons(sidebar) {
-  for (const button of sidebar.querySelectorAll('button[title]:not([title=""])')) {
+function labelSidebarButtons(root) {
+  for (const button of root.querySelectorAll('button[title]:not([title=""])')) {
     button.dataset.tooltip = button.title;
     if (!button.hasAttribute('aria-label')) button.setAttribute('aria-label', button.title);
-    // An empty title also suppresses tooltips inherited from project headers.
+    // An empty title also suppresses tooltips inherited from ancestor headers.
     button.title = '';
   }
 }
 
-function installSidebarTooltips(sidebar) {
+function installSidebarTooltips(root) {
+  labelSidebarButtons(root);
   const tooltip = document.createElement('div');
   tooltip.className = 'sidebar-tooltip';
   tooltip.setAttribute('aria-hidden', 'true');
@@ -318,8 +319,14 @@ function installSidebarTooltips(sidebar) {
   let anchor = null;
   let dismissed = null;
   const buttonFor = (element) => {
-    const button = element?.closest('button[data-tooltip]');
-    return button && sidebar.contains(button) ? button : null;
+    const button = element?.closest('button[data-tooltip], button[title]:not([title=""])');
+    if (!button || !root.contains(button)) return null;
+    if (button.title) {
+      button.dataset.tooltip = button.title;
+      button.setAttribute('aria-label', button.title);
+      button.title = '';
+    }
+    return button.dataset.tooltip ? button : null;
   };
 
   const refresh = () => {
@@ -351,19 +358,19 @@ function installSidebarTooltips(sidebar) {
     refresh();
   };
 
-  sidebar.addEventListener('pointerover', movePointer);
-  sidebar.addEventListener('pointermove', movePointer);
-  sidebar.addEventListener('pointerleave', () => {
+  root.addEventListener('pointerover', movePointer);
+  root.addEventListener('pointermove', movePointer);
+  root.addEventListener('pointerleave', () => {
     pointer = null;
     refresh();
   });
-  sidebar.addEventListener('focusin', (event) => {
+  root.addEventListener('focusin', (event) => {
     if (event.target.matches(':focus-visible')) pointer = null;
     refresh();
   });
-  sidebar.addEventListener('focusout', () => queueMicrotask(refresh));
-  sidebar.addEventListener('click', dismiss);
-  sidebar.addEventListener('scroll', refresh, true);
+  root.addEventListener('focusout', () => queueMicrotask(refresh));
+  root.addEventListener('click', dismiss);
+  root.addEventListener('scroll', refresh, true);
   window.addEventListener('resize', refresh);
   window.addEventListener('blur', () => {
     pointer = null;
