@@ -147,6 +147,18 @@ function folderPath(folder) {
   return path.join(sessionsRoot(), ...String(folder).split('/'));
 }
 
+/**
+ * Map a recursive fs.watch filename under sessionsRoot() to a folder key.
+ * Transcripts sit at `<YYYY>/<MM>/<DD>/<file>`; anything shallower is a
+ * directory being created, which the next file event will cover.
+ */
+function folderFromWatchEvent(filename) {
+  if (!filename) return null;
+  const parts = String(filename).split(/[\\/]/);
+  if (parts.length < 4 || !parts[parts.length - 1].endsWith('.jsonl')) return null;
+  return folderPrefix + parts.slice(0, 3).join('/');
+}
+
 /** Codex has no per-project directory, so a project cannot be created here. */
 function folderForProject() {
   return null;
@@ -477,6 +489,12 @@ function startedAfterSpawn(signals, spawnedAt) {
  * transcript — a fork is exempt because its inherited tag says nothing about
  * which launch wrote it.
  */
+function isExactLaunchMatch(signals, { tag, forkFrom } = {}) {
+  if (!signals || signals.isSubagent || !signals.sessionId) return false;
+  if (forkFrom) return signals.forkedFrom === forkFrom;
+  return !!(tag && signals.originator === tag);
+}
+
 function matchesLaunch(signals, { tag, forkFrom, projectPath, spawnedAt }) {
   if (!signals || signals.isSubagent || !signals.sessionId) return false;
 
@@ -662,9 +680,9 @@ module.exports = {
   id, label, binary, folderPrefix, groupsByProject,
   titleIndexPath, readSessionTitles,
   parseTitleState, classifyNotification,
-  buildLaunchArgs, launchEnv, originatorTag, readLaunchSignals, matchesLaunch, needsIdDetection,
+  buildLaunchArgs, launchEnv, originatorTag, readLaunchSignals, matchesLaunch, isExactLaunchMatch, needsIdDetection,
   readModelCatalog,
-  available, codexHome, sessionsRoot, listFolders, folderPath, folderForProject,
+  available, codexHome, sessionsRoot, listFolders, folderPath, folderForProject, folderFromWatchEvent,
   listTranscripts, sessionIdFromPath, transcriptPath, isSubagentMeta,
   deriveProjectPath,
   readSessionFile, toViewerEntries,

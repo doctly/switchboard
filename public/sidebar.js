@@ -798,6 +798,9 @@ function buildSessionItem(session) {
   } else if (session.runtime === 'codex') {
     markIcon.innerHTML = ICONS.codex(14);
     mark.title = 'Codex session';
+  } else if (session.runtime === 'agy') {
+    markIcon.innerHTML = ICONS.agy(14);
+    mark.title = 'Antigravity session';
   } else {
     markIcon.innerHTML = ICONS.claude(14);
     mark.title = 'Claude session';
@@ -867,7 +870,8 @@ function buildSessionItem(session) {
   moreBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
 
   if (session.type !== 'terminal') {
-    actions.append(archiveBtn, forkBtn);
+    actions.append(archiveBtn);
+    if (session.runtime !== 'agy') actions.append(forkBtn);
   }
   actions.append(unreadBtn, stopBtn, moreBtn);
   for (const button of actions.children) {

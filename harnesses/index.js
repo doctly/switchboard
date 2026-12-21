@@ -1,7 +1,7 @@
 // Harness registry.
 //
 // A "harness" is a CLI that drives a model and records its sessions on disk —
-// `claude`, and (next) `codex`. Each one owns its transcript layout, its
+// `claude`, `codex`, and `agy`. Each one owns its transcript layout, its
 // transcript format, and its launch flags; the rest of the app addresses them
 // only through the shape below.
 //
@@ -31,8 +31,9 @@
 
 const claude = require('./claude');
 const codex = require('./codex');
+const agy = require('./agy');
 
-const HARNESSES = { [claude.id]: claude, [codex.id]: codex };
+const HARNESSES = { [claude.id]: claude, [codex.id]: codex, [agy.id]: agy };
 
 const DEFAULT_HARNESS = claude.id;
 
@@ -88,8 +89,57 @@ function progressBusyState({ level, titleBusy }) {
   return null;
 }
 
+function decodeBase64Field(value) {
+  if (typeof value !== 'string' || !value) return '';
+  try {
+    return Buffer.from(value, 'base64').toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Parse an OSC 7501 Program Status Protocol payload (`key=value:key=value`).
+ *
+ * Maps protocol states onto Switchboard's busy/idle/attention model:
+ *   working                       → 'busy'
+ *   blocked                       → 'attention'
+ *   idle | done | error | clear   → 'idle'
+ */
+function parseStatusReport(payload) {
+  const text = String(payload || '').trim();
+  if (!text || text === '?') return null;
+
+  const fields = {};
+  for (const part of text.split(':')) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq).trim();
+    const val = part.slice(eq + 1);
+    if (key) fields[key] = val;
+  }
+
+  let state = null;
+  if (fields.state === 'working') state = 'busy';
+  else if (fields.state === 'blocked') state = 'attention';
+  else if (fields.state === 'idle' || fields.state === 'done' || fields.state === 'error' || fields.state === 'clear') {
+    state = 'idle';
+  }
+  if (!state) return null;
+
+  return {
+    state,
+    rawState: fields.state,
+    kind: fields.kind || null,
+    app: fields.app || null,
+    id: fields.id || null,
+    title: decodeBase64Field(fields.title),
+    message: decodeBase64Field(fields.msg),
+  };
+}
+
 module.exports = {
-  HARNESSES, DEFAULT_HARNESS, progressBusyState,
+  HARNESSES, DEFAULT_HARNESS, progressBusyState, parseStatusReport,
   getHarness, allHarnesses, availableHarnesses,
   harnessForFolder, transcriptPath,
 };

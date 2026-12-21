@@ -930,6 +930,7 @@ body { display: flex; flex-direction: column; }
 .session-item.has-running-pty .session-mark-icon { opacity: 1; }
 
 .session-item.is-codex .session-mark-icon { color: #10a37f; }
+.session-item.is-agy .session-mark-icon { color: #4f8ff7; }
 .session-item.is-terminal .session-mark-icon { color: #3ecf5a; }
 
 .session-status-dot {
@@ -1199,6 +1200,7 @@ body { display: flex; flex-direction: column; }
    not just the 6px dot beside it. */
 .session-item.needs-attention .session-mark-icon,
 .session-item.needs-attention.is-codex .session-mark-icon,
+.session-item.needs-attention.is-agy .session-mark-icon,
 .session-item.needs-attention.is-terminal .session-mark-icon {
   color: #f0a050;
   opacity: 1;
@@ -4013,6 +4015,7 @@ body { display: flex; flex-direction: column; }
 /* Every harness mark is 16px so the labels line up; the base 18px predates
    there being more than one. */
 .popover-option-icon.codex-icon,
+.popover-option-icon.agy-icon,
 .popover-option-icon.terminal-icon {
   width: 16px;
   height: 16px;
@@ -4020,6 +4023,10 @@ body { display: flex; flex-direction: column; }
 
 .popover-option-icon.codex-icon {
   color: #10a37f;
+}
+
+.popover-option-icon.agy-icon {
+  color: #4f8ff7;
 }
 
 .popover-option-terminal .popover-option-icon,
@@ -6299,6 +6306,7 @@ body { display: flex; flex-direction: column; }
 /* Text-only menus do not need an empty icon column. */
 .ctx-menu:not(:has(.ctx-icon > *)) .ctx-icon { display: none; }
 .ctx-icon .codex-icon { color: #10a37f; }
+.ctx-icon .agy-icon { color: #4f8ff7; }
 .ctx-item.danger .ctx-icon { color: #e05070; }
 .ctx-item.muted .ctx-icon, .ctx-item.disabled .ctx-icon { color: #6a6a80; }
 .ctx-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -6357,9 +6365,11 @@ body { display: flex; flex-direction: column; }
 /* The CLI mark in session rows: the same logo the status bar uses, no word. */
 .pane-cli-icon { display: inline-flex; align-items: center; flex-shrink: 0; color: #9090a8; }
 .pane-cli-icon.is-codex { color: #10a37f; }
+.pane-cli-icon.is-agy { color: #4f8ff7; }
 .pane-cli-icon.is-terminal { color: #5ec46a; }
 .ws-chip--cli { padding: 0 5px; }
 .ws-chip--cli.codex { color: #10a37f; }
+.ws-chip--cli.agy { color: #4f8ff7; }
 
 /* Track card rows: a hairline between sessions, so the card reads as rows instead of one block of text. */
 .tcard .tcard-session { margin: 0; padding: 9px 14px; border-radius: 0; position: relative; }

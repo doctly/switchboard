@@ -25,7 +25,7 @@ const { buildPtyEnv } = require('./pty-env');
 
 const SETTINGS_PREFIX = 'worktrees:';
 const DEFAULT_PATH_TEMPLATE = '$BASE_PATH.worktrees/$REF_NAME';
-const START_OPTIONS = new Set(['none', 'claude', 'codex', 'terminal']);
+const START_OPTIONS = new Set(['none', 'claude', 'codex', 'agy', 'terminal']);
 const SORT_ORDERS = new Set(['default', 'nameAsc', 'nameDesc', 'createdDesc', 'createdAsc']);
 const CREATE_MODES = new Set(['new', 'existing', 'remote', 'detached']);
 const PATTERN_MAX = 50;

@@ -217,6 +217,10 @@ const SPAWN_SKEW_MS = 5000;
  * heuristic on file mtime, several forks of one parent stay distinguishable by
  * the spawn time, and a pre-existing fork of the same parent is excluded.
  */
+function isExactLaunchMatch(signals, { forkFrom } = {}) {
+  return !!(signals && signals.sessionId && forkFrom && signals.forkedFrom === forkFrom);
+}
+
 function matchesLaunch(signals, { forkFrom, spawnedAt }) {
   if (!signals || !signals.sessionId || !forkFrom) return false;
   if (signals.forkedFrom !== forkFrom) return false;
@@ -478,7 +482,7 @@ module.exports = {
   listTranscripts, sessionIdFromPath, transcriptPath,
   deriveProjectPath,
   readSessionFile, toViewerEntries,
-  needsIdDetection, readLaunchSignals, matchesLaunch,
+  needsIdDetection, readLaunchSignals, matchesLaunch, isExactLaunchMatch,
   parseTitleState, classifyNotification,
   buildLaunchArgs,
 };

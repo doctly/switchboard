@@ -89,6 +89,10 @@
     const codexSandboxValue = fieldValue('codexSandbox', '');
     const codexApprovalValue = fieldValue('codexApproval', '');
     const codexModelValue = fieldValue('codexModel', '');
+    const agyModeValue = fieldValue('agyMode', '');
+    const agyModelValue = fieldValue('agyModel', '');
+    const agyEffortValue = fieldValue('agyEffort', '');
+    const agySandboxValue = fieldValue('agySandbox', false);
     const worktreeValue = fieldValue('worktree', false);
     const worktreeNameValue = fieldValue('worktreeName', '');
     const chromeValue = fieldValue('chrome', false);
@@ -230,6 +234,66 @@
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-codex-model" placeholder="default" value="${escapeHtml(codexModelValue)}" ${fieldDisabled('codexModel')} style="width:140px">
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-section-title">Antigravity (agy) CLI Options</div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <div class="settings-field-header">
+              <span class="settings-label">Execution Mode</span>
+              ${useGlobalCheckbox('agyMode')}
+            </div>
+            <div class="settings-description">Passed as <code>--mode</code>; leave on Default to use agy's own config.</div>
+          </div>
+          <div class="settings-field-control">
+            <select class="settings-select" id="sv-agy-mode" ${fieldDisabled('agyMode')}>
+              ${AGY_MODES.map(m => `<option value="${m.value}" ${agyModeValue === m.value ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <div class="settings-field-header">
+              <span class="settings-label">Reasoning Effort</span>
+              ${useGlobalCheckbox('agyEffort')}
+            </div>
+            <div class="settings-description">Passed as <code>--effort</code>; leave on Default to use agy's own setting.</div>
+          </div>
+          <div class="settings-field-control">
+            <select class="settings-select" id="sv-agy-effort" ${fieldDisabled('agyEffort')}>
+              ${AGY_EFFORTS.map(m => `<option value="${m.value}" ${agyEffortValue === m.value ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <div class="settings-field-header">
+              <span class="settings-label">Model</span>
+              ${useGlobalCheckbox('agyModel')}
+            </div>
+            <div class="settings-description">Passed as <code>--model</code>; blank uses agy's default</div>
+          </div>
+          <div class="settings-field-control">
+            <input type="text" class="settings-input" id="sv-agy-model" placeholder="default" value="${escapeHtml(agyModelValue)}" ${fieldDisabled('agyModel')} style="width:140px">
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <div class="settings-field-header">
+              <span class="settings-label">Terminal Sandbox</span>
+              ${useGlobalCheckbox('agySandbox')}
+            </div>
+            <div class="settings-description">Run <code>agy</code> with <code>--sandbox</code> terminal restrictions enabled</div>
+          </div>
+          <div class="settings-field-control">
+            <label class="settings-toggle"><input type="checkbox" id="sv-agy-sandbox" ${agySandboxValue ? 'checked' : ''} ${fieldDisabled('agySandbox')}><span class="settings-toggle-slider"></span></label>
           </div>
         </div>
       </div>
@@ -393,6 +457,10 @@
           codexSandbox: 'sv-codex-sandbox',
           codexApproval: 'sv-codex-approval',
           codexModel: 'sv-codex-model',
+          agyMode: 'sv-agy-mode',
+          agyEffort: 'sv-agy-effort',
+          agyModel: 'sv-agy-model',
+          agySandbox: 'sv-agy-sandbox',
         };
         const input = settingsViewerBody.querySelector('#' + fieldMap[field]);
         if (input) input.disabled = cb.checked;
@@ -428,6 +496,10 @@
               codexSandbox: () => settingsViewerBody.querySelector('#sv-codex-sandbox').value,
               codexApproval: () => settingsViewerBody.querySelector('#sv-codex-approval').value,
               codexModel: () => settingsViewerBody.querySelector('#sv-codex-model').value.trim(),
+              agyMode: () => settingsViewerBody.querySelector('#sv-agy-mode').value,
+              agyEffort: () => settingsViewerBody.querySelector('#sv-agy-effort').value,
+              agyModel: () => settingsViewerBody.querySelector('#sv-agy-model').value.trim(),
+              agySandbox: () => settingsViewerBody.querySelector('#sv-agy-sandbox').checked,
             };
             if (fieldMap[field]) settings[field] = fieldMap[field]();
           }
@@ -442,6 +514,10 @@
         settings.codexSandbox = settingsViewerBody.querySelector('#sv-codex-sandbox').value;
         settings.codexApproval = settingsViewerBody.querySelector('#sv-codex-approval').value;
         settings.codexModel = settingsViewerBody.querySelector('#sv-codex-model').value.trim();
+        settings.agyMode = settingsViewerBody.querySelector('#sv-agy-mode').value;
+        settings.agyEffort = settingsViewerBody.querySelector('#sv-agy-effort').value;
+        settings.agyModel = settingsViewerBody.querySelector('#sv-agy-model').value.trim();
+        settings.agySandbox = settingsViewerBody.querySelector('#sv-agy-sandbox').checked;
         // Store the disabled set rather than the enabled one, so a CLI added in
         // a later version is on by default instead of silently missing.
         // Includes locked and unavailable toggles: `disabled` only stops the

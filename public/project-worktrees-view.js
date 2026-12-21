@@ -19,6 +19,7 @@ const WT_START_OPTIONS = [
   ['none', 'Nothing'],
   ['claude', 'A Claude session'],
   ['codex', 'A Codex session'],
+  ['agy', 'An Antigravity session'],
   ['terminal', 'A terminal'],
 ];
 
@@ -506,10 +507,12 @@ function wtSessionMenuItems(project, wt) {
   return [
     { label: 'Claude', icon: ICONS.claude(14), onClick: () => wtStartSession(project, wt, 'claude') },
     { label: 'Codex', icon: ICONS.codex(14, 'codex-icon'), onClick: () => wtStartSession(project, wt, 'codex') },
+    { label: 'Antigravity', icon: ICONS.agy(14, 'agy-icon'), onClick: () => wtStartSession(project, wt, 'agy') },
     { label: 'Terminal', icon: ICONS.terminal(14), onClick: () => wtStartSession(project, wt, 'terminal') },
     { sep: true },
     { label: 'Claude, configure…', muted: true, onClick: () => showNewSessionDialog(wtLaunchTarget(project, wt), 'claude') },
     { label: 'Codex, configure…', muted: true, onClick: () => showNewSessionDialog(wtLaunchTarget(project, wt), 'codex') },
+    { label: 'Antigravity, configure…', muted: true, onClick: () => showNewSessionDialog(wtLaunchTarget(project, wt), 'agy') },
   ];
 }
 
