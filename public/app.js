@@ -866,8 +866,7 @@ function renderTerminalContext(info) {
   const tipParts = [`Context: ${usedStr}${winStr ? ` / ${winStr}` : ' tokens'}${pct !== null ? ` (${pct}%)` : ''}`];
   if (info.model) tipParts.push(info.model);
   const tip = tipParts.join(' — ');
-  terminalHeaderContext.title = '';
-  terminalHeaderContext.dataset.tooltip = tip;
+  terminalHeaderContext.title = tip;
   terminalHeaderContext.setAttribute('aria-label', tip);
   terminalHeaderContext.style.display = '';
 }
