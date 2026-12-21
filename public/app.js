@@ -2,6 +2,7 @@ const statusBarInfo = document.getElementById('status-bar-info');
 const statusBarActivity = document.getElementById('status-bar-activity');
 const terminalsEl = document.getElementById('terminals');
 const sidebarContent = document.getElementById('sidebar-content');
+const refreshSidebarTooltip = installSidebarTooltips(document.body);
 const plansContent = document.getElementById('plans-content');
 const placeholder = document.getElementById('placeholder');
 const archiveToggle = document.getElementById('archive-toggle');
@@ -559,13 +560,14 @@ const sidebarMoreBtn = document.getElementById('sidebar-more-btn');
 const MORE_TABS = ['plans', 'memory', 'stats'];
 const moreIdleIcon = sidebarMoreBtn.innerHTML;
 const tabButton = (name) => document.querySelector(`.sidebar-tab[data-tab="${name}"]`);
+const tabLabel = (tab) => tab.title || tab.dataset.tooltip || '';
 const menuIcon = (svg) => svg.replace(/width="18" height="18"/, 'width="14" height="14"');
 
 /** Show the active hidden tab's icon on the more button, or the dots when none is active. */
 function updateMoreButton() {
   const tab = MORE_TABS.includes(activeTab) ? tabButton(activeTab) : null;
   sidebarMoreBtn.innerHTML = tab ? tab.innerHTML : moreIdleIcon;
-  sidebarMoreBtn.title = tab ? tab.title : 'More';
+  sidebarMoreBtn.title = tab ? tabLabel(tab) : 'More';
   sidebarMoreBtn.classList.toggle('active', !!tab);
 }
 
@@ -573,7 +575,7 @@ sidebarMoreBtn.addEventListener('click', (e) => {
   const slackLink = document.getElementById('status-bar-slack');
   const tabItem = (name) => {
     const tab = tabButton(name);
-    return { label: tab.title, icon: menuIcon(tab.innerHTML), muted: activeTab === name, onClick: () => tab.click() };
+    return { label: tabLabel(tab), icon: menuIcon(tab.innerHTML), muted: activeTab === name, onClick: () => tab.click() };
   };
   showContextMenu([
     ...MORE_TABS.map(tabItem),

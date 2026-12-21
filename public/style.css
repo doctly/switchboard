@@ -1063,8 +1063,23 @@ body { display: flex; flex-direction: column; }
   z-index: 1;
 }
 
-.session-item:hover .session-actions {
+.session-item:hover .session-actions,
+.session-item:focus-within .session-actions {
   opacity: 1;
+}
+
+.sidebar-tooltip {
+  position: fixed;
+  z-index: 10000;
+  max-width: calc(100vw - 16px);
+  padding: 4px 8px;
+  border: 1px solid #494957;
+  border-radius: 5px;
+  background: #252530;
+  color: #e4e4ed;
+  box-shadow: 0 4px 12px #0005;
+  font-size: 12px;
+  pointer-events: none;
 }
 
 .session-more-btn,

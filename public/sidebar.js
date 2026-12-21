@@ -298,6 +298,91 @@ function preserveSidebarDomState(fromEl, toEl) {
   return true;
 }
 
+function labelSidebarButtons(root) {
+  for (const button of root.querySelectorAll('button[title]:not([title=""])')) {
+    button.dataset.tooltip = button.title;
+    if (!button.hasAttribute('aria-label')) button.setAttribute('aria-label', button.title);
+    // An empty title also suppresses tooltips inherited from ancestor headers.
+    button.title = '';
+  }
+}
+
+function installSidebarTooltips(root) {
+  const tooltip = document.createElement('div');
+  tooltip.className = 'sidebar-tooltip';
+  tooltip.setAttribute('aria-hidden', 'true');
+  tooltip.hidden = true;
+  document.body.appendChild(tooltip);
+
+  let pointer = null;
+  let anchor = null;
+  let dismissed = null;
+  const buttonFor = (element) => {
+    const button = element?.closest('button[data-tooltip], button[title]:not([title=""])');
+    if (!button || !root.contains(button)) return null;
+    if (button.title) {
+      button.dataset.tooltip = button.title;
+      button.setAttribute('aria-label', button.title);
+      button.title = '';
+    }
+    return button.dataset.tooltip ? button : null;
+  };
+
+  const refresh = () => {
+    const hovered = pointer ? buttonFor(document.elementFromPoint(pointer.x, pointer.y)) : null;
+    const focused = document.hasFocus() && document.activeElement?.matches(':focus-visible')
+      ? buttonFor(document.activeElement) : null;
+    anchor = hovered || focused;
+    if (dismissed !== anchor) dismissed = null;
+    tooltip.hidden = !anchor || anchor === dismissed || anchor.getClientRects().length === 0;
+    if (tooltip.hidden) return;
+
+    if (tooltip.textContent !== anchor.dataset.tooltip) tooltip.textContent = anchor.dataset.tooltip;
+    const rect = anchor.getBoundingClientRect();
+    const { offsetWidth, offsetHeight } = tooltip;
+    const left = rect.left + (rect.width - offsetWidth) / 2;
+    const top = rect.top - offsetHeight - 6;
+    tooltip.style.left = `${Math.max(8, Math.min(left, window.innerWidth - offsetWidth - 8))}px`;
+    tooltip.style.top = `${top < 8 ? rect.bottom + 6 : top}px`;
+  };
+
+  const movePointer = (event) => {
+    if (event.pointerType === 'touch') return;
+    pointer = { x: event.clientX, y: event.clientY };
+    refresh();
+  };
+
+  const dismiss = () => {
+    dismissed = anchor;
+    refresh();
+  };
+
+  root.addEventListener('pointerover', movePointer);
+  root.addEventListener('pointermove', movePointer);
+  root.addEventListener('pointerleave', () => {
+    pointer = null;
+    refresh();
+  });
+  root.addEventListener('focusin', (event) => {
+    if (event.target.matches(':focus-visible')) pointer = null;
+    refresh();
+  });
+  root.addEventListener('focusout', () => queueMicrotask(refresh));
+  root.addEventListener('click', dismiss);
+  root.addEventListener('scroll', refresh, true);
+  window.addEventListener('resize', refresh);
+  window.addEventListener('blur', () => {
+    pointer = null;
+    tooltip.hidden = true;
+  });
+  window.addEventListener('focus', refresh);
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') dismiss();
+  });
+
+  return refresh;
+}
+
 function renderProjects(projects, resort) {
   const newSidebar = document.createElement('div');
 
@@ -466,6 +551,7 @@ function renderProjects(projects, resort) {
     if (activeItem) activeItem.classList.add('active');
   }
 
+  labelSidebarButtons(newSidebar);
   morphdom(sidebarContent, newSidebar, {
     childrenOnly: true,
     onBeforeElUpdated: preserveSidebarDomState,
@@ -473,6 +559,7 @@ function renderProjects(projects, resort) {
       return node.id || undefined;
     }
   });
+  refreshSidebarTooltip();
 
   // Save the full sorted order (project order + item order) as source of truth
   sortedOrder = newSortedOrder;
@@ -483,7 +570,7 @@ function renderProjects(projects, resort) {
   // interacting with an input/textarea (search box, rename input, dialogs, etc.)
   const ae = document.activeElement;
   const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable || ae.closest('.modal-overlay'));
-  if (activeSessionId && openSessions.has(activeSessionId) && !isUserTyping) {
+  if (activeSessionId && openSessions.has(activeSessionId) && !isUserTyping && !sidebarContent.contains(ae)) {
     openSessions.get(activeSessionId).terminal.focus();
   }
 }
