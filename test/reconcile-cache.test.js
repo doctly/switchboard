@@ -7,6 +7,9 @@ const path = require('path');
 const sessionCache = require('../session-cache');
 const { getFolderIndexMtimeMs } = require('../folder-index-state');
 
+// Keep the machine's real ~/.gemini/antigravity-cli out of isolated cache tests.
+process.env.ANTIGRAVITY_CLI_HOME = path.join(os.tmpdir(), 'switchboard-no-agy-' + process.pid);
+
 // Minimal valid session transcript: one line carries `cwd` (for deriveProjectPath)
 // and a user message (so readSessionFile yields a non-null session).
 function writeSession(folderPath, cwd) {
@@ -144,8 +147,8 @@ test('reconcileCacheFromFilesystem indexes new and stale folders but skips up-to
       indexMtimeMs: getFolderIndexMtimeMs(path.join(projectsDir, 'proj-current')),
     });
 
-    // Keep the machine's real ~/.codex out of a Claude-only test.
-    const fake = makeFakeDb(metaMap, { disabledHarnesses: ['codex'] });
+    // Keep the machine's real ~/.codex and ~/.gemini/antigravity-cli out of a Claude-only test.
+    const fake = makeFakeDb(metaMap, { disabledHarnesses: ['codex', 'agy'] });
     sessionCache.init({
       PROJECTS_DIR: projectsDir,
       activeSessions: new Map(),
@@ -175,7 +178,7 @@ test('an append arriving during refresh remains eligible for the next reconcilia
     const file = path.join(folderPath, 'session.jsonl');
     const before = getFolderIndexMtimeMs(folderPath);
     const metaMap = new Map();
-    const fake = makeFakeDb(metaMap, { disabledHarnesses: ['codex'] });
+    const fake = makeFakeDb(metaMap, { disabledHarnesses: ['codex', 'agy'] });
     fake.db.getCachedByFolder = () => fake.cachedRows;
     fake.db.getCachedSession = id => fake.cachedRows.find(r => r.sessionId === id) || null;
     sessionCache.init({ PROJECTS_DIR: projectsDir, activeSessions: new Map(),

@@ -480,6 +480,7 @@ window.api.onTerminalNotification((sessionId, message, kind) => {
 // --- CLI busy state (OSC 0 title spinner and OSC 9;4 progress detection) ---
 window.api.onCliBusyState((sessionId, busy) => {
   setActivity(sessionId, busy);
+  if (sessionId === activeSessionId) refreshTerminalContext(sessionId);
 });
 
 // --- Single entry point for all sidebar renders ---
@@ -817,9 +818,78 @@ function updateTerminalHeader() {
   terminalHeaderStatus.textContent = running ? 'Running' : 'Stopped';
   terminalStopBtn.style.display = running ? '' : 'none';
   updatePtyTitle();
+  refreshTerminalContext(activeSessionId);
 }
 
 const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');
+const terminalHeaderContext = document.getElementById('terminal-header-context');
+let contextRefreshToken = 0;
+
+function formatContextTokens(tokens) {
+  if (!Number.isFinite(tokens) || tokens <= 0) return '0';
+  if (tokens >= 1_000_000) {
+    const m = tokens / 1_000_000;
+    return (m >= 10 || Number.isInteger(m) ? m.toFixed(0) : m.toFixed(1)) + 'M';
+  }
+  if (tokens >= 1_000) {
+    const k = tokens / 1_000;
+    return (k >= 100 ? Math.round(k) : k.toFixed(1).replace(/\.0$/, '')) + 'k';
+  }
+  return String(Math.round(tokens));
+}
+
+function renderTerminalContext(info) {
+  if (!terminalHeaderContext) return;
+  if (!info || !info.contextTokens) {
+    terminalHeaderContext.style.display = 'none';
+    terminalHeaderContext.removeAttribute('data-tooltip');
+    terminalHeaderContext.title = '';
+    return;
+  }
+  const usedStr = formatContextTokens(info.contextTokens);
+  const winStr = info.contextWindow ? formatContextTokens(info.contextWindow) : null;
+  const pct = typeof info.percent === 'number' ? info.percent : null;
+  const radius = 5.2;
+  const circ = 2 * Math.PI * radius;
+  const dashOffset = pct !== null ? circ * (1 - Math.max(0, Math.min(100, pct)) / 100) : circ * 0.75;
+  const levelClass = pct === null ? '' : pct >= 80 ? ' ctx-high' : pct >= 60 ? ' ctx-mid' : '';
+
+  terminalHeaderContext.className = 'terminal-context-chip' + levelClass;
+  terminalHeaderContext.innerHTML =
+    `<svg class="ctx-ring" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">` +
+      `<circle class="ctx-ring-track" cx="7" cy="7" r="${radius}" fill="none" stroke-width="1.8"/>` +
+      `<circle class="ctx-ring-fill" cx="7" cy="7" r="${radius}" fill="none" stroke-width="1.8" stroke-linecap="round" ` +
+        `stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}" transform="rotate(-90 7 7)"/>` +
+    `</svg>` +
+    `<span class="ctx-label">${pct !== null ? `${pct}% · ${usedStr}` : usedStr}</span>`;
+
+  const tipParts = [`Context: ${usedStr}${winStr ? ` / ${winStr}` : ' tokens'}${pct !== null ? ` (${pct}%)` : ''}`];
+  if (info.model) tipParts.push(info.model);
+  const tip = tipParts.join(' — ');
+  terminalHeaderContext.title = tip;
+  terminalHeaderContext.setAttribute('aria-label', tip);
+  terminalHeaderContext.style.display = '';
+}
+
+async function refreshTerminalContext(sessionId = activeSessionId) {
+  if (!terminalHeaderContext || !window.api?.getSessionContext) return;
+  if (!sessionId) { renderTerminalContext(null); return; }
+  const session = sessionMap.get(sessionId) || openSessions.get(sessionId)?.session;
+  if (session?.type === 'terminal') { renderTerminalContext(null); return; }
+  const token = ++contextRefreshToken;
+  try {
+    const info = await window.api.getSessionContext(sessionId);
+    if (token !== contextRefreshToken || sessionId !== activeSessionId) return;
+    renderTerminalContext(info);
+  } catch {
+    if (token === contextRefreshToken) renderTerminalContext(null);
+  }
+}
+
+if (terminalHeaderContext) {
+  terminalHeaderContext.addEventListener('mousedown', (e) => e.preventDefault());
+  terminalHeaderContext.addEventListener('click', () => refreshTerminalContext(activeSessionId));
+}
 
 function updatePtyTitle() {
   if (!activeSessionId || !terminalHeaderPtyTitle) return;
@@ -1051,9 +1121,11 @@ async function launchNewSession(project, sessionOptions, { focus = true } = {}) 
   refreshSidebar();
 
   const entry = createTerminalEntry(session);
+  const initialDims = typeof measureTerminalDimensions === 'function' ? measureTerminalDimensions(entry) : null;
+  const launchOpts = initialDims ? { ...options, ...initialDims } : options;
 
   // Open terminal in main process with session options
-  const result = await window.api.openTerminal(sessionId, projectPath, true, Object.keys(options).length ? options : null);
+  const result = await window.api.openTerminal(sessionId, projectPath, true, Object.keys(launchOpts).length ? launchOpts : null);
   if (!result.ok) {
     entry.terminal.write(`\r\nError: ${result.error}\r\n`);
     entry.closed = true;
@@ -1146,9 +1218,10 @@ async function openSession(session, customOptions) {
 
   // Create new terminal entry (hidden until showSession)
   const entry = createTerminalEntry(session);
+  const initialDims = typeof measureTerminalDimensions === 'function' ? measureTerminalDimensions(entry) : null;
 
   // Open terminal in main process
-  const resumeOptions = { ...(customOptions || await resolveDefaultSessionOptions({ projectPath })) };
+  const resumeOptions = { ...(customOptions || await resolveDefaultSessionOptions({ projectPath })), ...(initialDims || {}) };
   // Which CLI to resume with. Main re-reads this from the cached row and only
   // trusts the hint for sessions it has never indexed.
   if (session.runtime) resumeOptions.runtime = session.runtime;
@@ -1579,7 +1652,7 @@ function buildQuotaBar(row) {
   pctEl.textContent = pct + '%';
   wrap.appendChild(pctEl);
 
-  const who = row.runtime === 'codex' ? 'Codex' : 'Claude';
+  const who = row.runtime === 'codex' ? 'Codex' : row.runtime === 'agy' ? 'Antigravity' : 'Claude';
   wrap.title = `${who} \u2014 ${row.label}: ${pct}%` + (row.reset ? ` \u2014 resets ${row.reset}` : '');
   return wrap;
 }
@@ -1606,8 +1679,8 @@ function buildQuotaGroup(runtime, rows) {
 
   const icon = document.createElement('span');
   icon.className = 'quota-runtime-icon';
-  icon.innerHTML = runtime === 'codex' ? ICONS.codex(12) : ICONS.claude(12);
-  icon.title = runtime === 'codex' ? 'Codex' : 'Claude';
+  icon.innerHTML = runtime === 'codex' ? ICONS.codex(12) : runtime === 'agy' ? ICONS.agy(12) : ICONS.claude(12);
+  icon.title = runtime === 'codex' ? 'Codex' : runtime === 'agy' ? 'Antigravity' : 'Claude';
   group.appendChild(icon);
 
   for (const row of rows) group.appendChild(buildQuotaBar(row));
@@ -1616,14 +1689,15 @@ function buildQuotaGroup(runtime, rows) {
 
 async function refreshQuotaGauge() {
   try {
-    // Both CLIs, in parallel and independently: one being signed out or
-    // switched off must not cost the other its bars.
-    const [claudeUsage, codexUsage] = await Promise.all([
+    // All CLIs, in parallel and independently: one being signed out or
+    // switched off must not cost the others their bars.
+    const [claudeUsage, codexUsage, agyUsage] = await Promise.all([
       window.api.getUsage().catch(() => ({})),
       window.api.getCodexUsage?.().catch(() => ({})) ?? {},
+      window.api.getAgyUsage?.().catch(() => ({})) ?? {},
     ]);
     const groups = [];
-    for (const [runtime, usage] of [['claude', claudeUsage], ['codex', codexUsage]]) {
+    for (const [runtime, usage] of [['claude', claudeUsage], ['codex', codexUsage], ['agy', agyUsage]]) {
       const rows = quotaRowsFor(usage, runtime);
       if (rows.length) groups.push(buildQuotaGroup(runtime, rows));
     }

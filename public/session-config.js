@@ -20,6 +20,12 @@
     { value: 'on-request', label: 'On Request', desc: 'Codex decides when to ask' },
     { value: 'never', label: 'Never', desc: 'Never ask; failures go back to the model' },
   ];
+  const AGY_MODES = [
+    { value: '', label: 'Default', desc: "Use agy's own config" },
+    { value: 'accept-edits', label: 'Accept Edits', desc: 'Auto-accept file edits, prompt for others' },
+    { value: 'auto', label: 'Auto', desc: 'Auto-approve routine actions, prompt for risky ones' },
+    { value: 'plan', label: 'Plan Mode', desc: 'Read-only planning mode' },
+  ];
   // Effort levels. Claude's are the ones `claude --help` lists. Codex's are
   // the union over its model catalog; each model supports a subset, and the
   // form narrows the choice to what the chosen model accepts.
@@ -28,6 +34,9 @@
     { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra High' }, { value: 'max', label: 'Max' },
   ];
   const CODEX_EFFORTS = [...CLAUDE_EFFORTS, { value: 'ultra', label: 'Ultra' }];
+  const AGY_EFFORTS = [
+    { value: '', label: 'Default' }, { value: 'none', label: 'None' }, ...CLAUDE_EFFORTS.slice(1),
+  ];
   const FIELDS = {
     claude: [
       { key: 'permissionMode', label: 'Permission Mode', type: 'permission', default: null, choices: PERMISSION_MODES },
@@ -49,6 +58,13 @@
       { key: 'codexModel', label: 'Model', type: 'text', default: '', more: true, placeholder: 'default', catalog: 'codex', description: "Blank uses Codex's default" },
       { key: 'codexEffort', label: 'Reasoning Effort', type: 'select', default: '', more: true, choices: CODEX_EFFORTS, modelField: 'codexModel', description: "Default uses Codex's own setting" },
       { key: 'dangerouslySkipPermissions', label: 'Bypass Approvals and Sandbox', type: 'boolean', default: false, description: 'Disables permission prompts and sandbox restrictions' },
+    ],
+    agy: [
+      { key: 'agyMode', label: 'Execution Mode', type: 'select', default: '', choices: AGY_MODES, description: 'How Antigravity handles tool approvals' },
+      { key: 'agyModel', label: 'Model', type: 'text', default: '', more: true, placeholder: 'default', suggestions: ['pro', 'flash', 'flash_lite'], description: "Blank uses agy's default" },
+      { key: 'agyEffort', label: 'Reasoning Effort', type: 'select', default: '', more: true, choices: AGY_EFFORTS, description: "Default uses agy's own setting" },
+      { key: 'agySandbox', label: 'Terminal Sandbox', type: 'boolean', default: false, description: 'Run with terminal sandbox restrictions enabled' },
+      { key: 'dangerouslySkipPermissions', label: 'Skip Permissions', type: 'boolean', default: false, description: 'Auto-approve all tool permission requests without prompting' },
     ],
   };
   const COMMON_FIELDS = [
@@ -115,7 +131,7 @@
     return normalizeOverrides(runtime, out);
   }
 
-  const api = { PERMISSION_MODES, CODEX_SANDBOX_MODES, CODEX_APPROVAL_POLICIES, CLAUDE_EFFORTS, CODEX_EFFORTS, FIELDS, COMMON_FIELDS,
+  const api = { PERMISSION_MODES, CODEX_SANDBOX_MODES, CODEX_APPROVAL_POLICIES, AGY_MODES, CLAUDE_EFFORTS, CODEX_EFFORTS, AGY_EFFORTS, FIELDS, COMMON_FIELDS,
     fieldsFor, fieldsBehindMore, normalizeOverrides, normalizeByCli, resolveOptions, own };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SessionConfig = api;

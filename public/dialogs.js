@@ -50,7 +50,9 @@ function showNewSessionPopover(project, anchorEl) {
     for (const h of harnesses) {
       const icon = h.id === 'codex'
         ? ICONS.codex(16, 'popover-option-icon codex-icon')
-        : ICONS.claude(16, 'popover-option-icon claude-icon');
+        : h.id === 'agy'
+          ? ICONS.agy(16, 'popover-option-icon agy-icon')
+          : ICONS.claude(16, 'popover-option-icon claude-icon');
       addOption(`${icon} ${escapeHtml(h.label)}`, 'popover-option-' + h.id, async () => {
         popover.remove();
         const options = await resolveDefaultSessionOptions(project);
@@ -169,7 +171,7 @@ async function launchTerminalSession(project) {
 }
 
 function runtimeLabel(runtime) {
-  return runtime === 'codex' ? 'Codex' : runtime === 'claude' ? 'Claude' : runtime;
+  return runtime === 'codex' ? 'Codex' : runtime === 'agy' ? 'Antigravity' : runtime === 'claude' ? 'Claude' : runtime;
 }
 
 async function showNewSessionDialog(project, runtime = 'claude') {

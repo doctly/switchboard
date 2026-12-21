@@ -13,7 +13,7 @@ function shortProjectPath(projectPath) {
 }
 
 // Session dialogs, schedules and global settings share the same CLI choices.
-const { PERMISSION_MODES, CODEX_SANDBOX_MODES, CODEX_APPROVAL_POLICIES } = SessionConfig;
+const { PERMISSION_MODES, CODEX_SANDBOX_MODES, CODEX_APPROVAL_POLICIES, AGY_MODES, AGY_EFFORTS } = SessionConfig;
 
 // Mirror Claude CLI's project-folder naming. Must stay in sync with
 // encode-project-path.js (main process). Reverse-engineered from claude CLI 2.1.126.

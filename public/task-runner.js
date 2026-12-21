@@ -366,6 +366,8 @@ async function showTaskLog(projectPath, label) {
   terminalHeaderShell.style.display = '';
   const ptyTitle = document.getElementById('terminal-header-pty-title');
   if (ptyTitle) ptyTitle.style.display = 'none';
+  const ctxChip = document.getElementById('terminal-header-context');
+  if (ctxChip) ctxChip.style.display = 'none';
   entry.element.classList.add('visible');
   entry.terminal.focus();
   fitTaskLog(entry);

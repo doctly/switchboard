@@ -1,7 +1,7 @@
 // Harness registry.
 //
 // A "harness" is a CLI that drives a model and records its sessions on disk —
-// `claude`, and (next) `codex`. Each one owns its transcript layout, its
+// `claude`, `codex`, and `agy`. Each one owns its transcript layout, its
 // transcript format, and its launch flags; the rest of the app addresses them
 // only through the shape below.
 //
@@ -29,10 +29,12 @@
 //   readSessionTitles()        optional Map<sessionId, title> from that index
 //   buildLaunchArgs({ sessionId, isNew, options }) → argv after the binary
 
+const fs = require('fs');
 const claude = require('./claude');
 const codex = require('./codex');
+const agy = require('./agy');
 
-const HARNESSES = { [claude.id]: claude, [codex.id]: codex };
+const HARNESSES = { [claude.id]: claude, [codex.id]: codex, [agy.id]: agy };
 
 const DEFAULT_HARNESS = claude.id;
 
@@ -88,8 +90,117 @@ function progressBusyState({ level, titleBusy }) {
   return null;
 }
 
+function decodeBase64Field(value) {
+  if (typeof value !== 'string' || !value) return '';
+  try {
+    return Buffer.from(value, 'base64').toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Parse an OSC 7501 Program Status Protocol payload (`key=value:key=value`).
+ *
+ * Maps protocol states onto Switchboard's busy/idle/attention model:
+ *   working                       → 'busy'
+ *   blocked                       → 'attention'
+ *   idle | done | error | clear   → 'idle'
+ */
+function parseStatusReport(payload) {
+  const text = String(payload || '').trim();
+  if (!text || text === '?') return null;
+
+  const fields = {};
+  for (const part of text.split(':')) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq).trim();
+    const val = part.slice(eq + 1);
+    if (key) fields[key] = val;
+  }
+
+  let state = null;
+  if (fields.state === 'working') state = 'busy';
+  else if (fields.state === 'blocked') state = 'attention';
+  else if (fields.state === 'idle' || fields.state === 'done' || fields.state === 'error' || fields.state === 'clear') {
+    state = 'idle';
+  }
+  if (!state) return null;
+
+  return {
+    state,
+    rawState: fields.state,
+    kind: fields.kind || null,
+    app: fields.app || null,
+    id: fields.id || null,
+    title: decodeBase64Field(fields.title),
+    message: decodeBase64Field(fields.msg),
+  };
+}
+
+/**
+ * Read the last chunk of a JSONL transcript and return complete lines in
+ * reverse order (newest first), keeping reads bounded for large sessions.
+ */
+function readTailLines(filePath, maxBytes = 256 * 1024) {
+  let fd = null;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const stat = fs.fstatSync(fd);
+    if (!stat.size) return [];
+    const readSize = Math.min(stat.size, maxBytes);
+    const offset = stat.size - readSize;
+    const buf = Buffer.allocUnsafe(readSize);
+    const bytes = fs.readSync(fd, buf, 0, readSize, offset);
+    let text = buf.toString('utf8', 0, bytes);
+    if (offset > 0) {
+      const nl = text.indexOf('\n');
+      text = nl >= 0 ? text.slice(nl + 1) : '';
+    }
+    return text.split('\n').filter(Boolean).reverse();
+  } catch {
+    return [];
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch {} }
+  }
+}
+
+/**
+ * Estimate a model's context window size when the transcript doesn't record
+ * one explicitly (Codex provides `model_context_window`; Claude/AGY do not).
+ */
+function inferContextWindow(model, contextTokens = 0) {
+  const m = String(model || '').toLowerCase();
+  let win = null;
+  if (/\[1m\]/.test(m) || /^gemini/.test(m)) {
+    win = 1_000_000;
+  } else if (/claude-(?:opus|sonnet)-(?:4[.-]6|[5-9])/.test(m)) {
+    win = 1_000_000;
+  } else if (/claude/.test(m)) {
+    win = 200_000;
+  }
+  if (win && contextTokens > win) {
+    if (contextTokens <= 1_000_000) win = 1_000_000;
+    else if (contextTokens <= 2_000_000) win = 2_000_000;
+    else win = null;
+  }
+  return win;
+}
+
+/** Read latest context-window usage for a cached/active session row. */
+function readContextUsage(row) {
+  if (!row) return null;
+  const h = getHarness(row.runtime);
+  if (!h?.readContextUsage) return null;
+  const filePath = h.transcriptPath(row);
+  if (!filePath) return null;
+  return h.readContextUsage(filePath, { readTailLines, inferContextWindow });
+}
+
 module.exports = {
-  HARNESSES, DEFAULT_HARNESS, progressBusyState,
+  HARNESSES, DEFAULT_HARNESS, progressBusyState, parseStatusReport,
   getHarness, allHarnesses, availableHarnesses,
   harnessForFolder, transcriptPath,
+  readTailLines, inferContextWindow, readContextUsage,
 };

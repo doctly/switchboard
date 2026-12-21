@@ -217,6 +217,10 @@ const SPAWN_SKEW_MS = 5000;
  * heuristic on file mtime, several forks of one parent stay distinguishable by
  * the spawn time, and a pre-existing fork of the same parent is excluded.
  */
+function isExactLaunchMatch(signals, { forkFrom } = {}) {
+  return !!(signals && signals.sessionId && forkFrom && signals.forkedFrom === forkFrom);
+}
+
 function matchesLaunch(signals, { forkFrom, spawnedAt }) {
   if (!signals || !signals.sessionId || !forkFrom) return false;
   if (signals.forkedFrom !== forkFrom) return false;
@@ -363,6 +367,23 @@ function toViewerEntries(entries) {
   return entries;
 }
 
+/** Latest context-window usage from the tail of a Claude transcript. */
+function readContextUsage(filePath, { readTailLines, inferContextWindow }) {
+  for (const line of readTailLines(filePath)) {
+    let entry;
+    try { entry = JSON.parse(line); } catch { continue; }
+    const u = entry?.message?.usage;
+    if (!u || (entry.type !== 'assistant' && entry.message?.role !== 'assistant')) continue;
+    const contextTokens = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+    if (contextTokens <= 0) continue;
+    const model = entry.message?.model || entry.model || '';
+    const contextWindow = inferContextWindow(model, contextTokens);
+    const percent = contextWindow ? Math.min(100, Math.round((contextTokens / contextWindow) * 100)) : null;
+    return { contextTokens, contextWindow, percent, model };
+  }
+  return null;
+}
+
 // --- Activity signalling ---
 
 // Claude marks a working session by prefixing its terminal title with a spinner
@@ -477,8 +498,8 @@ module.exports = {
   available, sessionsRoot, listFolders, folderPath, folderForProject,
   listTranscripts, sessionIdFromPath, transcriptPath,
   deriveProjectPath,
-  readSessionFile, toViewerEntries,
-  needsIdDetection, readLaunchSignals, matchesLaunch,
+  readSessionFile, toViewerEntries, readContextUsage,
+  needsIdDetection, readLaunchSignals, matchesLaunch, isExactLaunchMatch,
   parseTitleState, classifyNotification,
   buildLaunchArgs,
 };

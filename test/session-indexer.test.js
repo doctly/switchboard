@@ -17,7 +17,7 @@ test('one indexing worker commits searchable results, queues changes, and keeps 
       const root = path.join(process.env.SWITCHBOARD_DATA_DIR, 'projects');
       const folder = path.join(root, 'project');
       fs.mkdirSync(folder, { recursive: true });
-      db.setSetting('global', { disabledHarnesses: ['codex'] });
+      db.setSetting('global', { disabledHarnesses: ['codex', 'agy'] });
       const line = content => JSON.stringify({ type: 'user', cwd: '/test/project',
         message: { role: 'user', content } }) + '\\n';
       for (let i = 0; i < 40; i++) fs.writeFileSync(path.join(folder, i + '.jsonl'), line('searchable elephant ' + i + ' abc '.repeat(2000)));
@@ -81,7 +81,8 @@ test('one indexing worker commits searchable results, queues changes, and keeps 
         db.closeDb();
       })().catch(err => { console.error(err); process.exit(1); });
     `], { cwd: path.join(__dirname, '..'),
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dataDir },
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dataDir,
+        ANTIGRAVITY_CLI_HOME: path.join(dataDir, 'no-agy') },
       encoding: 'utf8', timeout: 60000 });
     assert.equal(result.status, 0, result.stderr || result.error?.message);
   } finally {

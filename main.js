@@ -11,6 +11,8 @@ const { fetchAndTransformUsage } = require('./claude-auth');
 const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const { readHead } = require('./jsonl-scan');
 const codexAuth = require('./codex-auth');
+const agyAuth = require('./agy-auth');
+const { collectHarnessStats, mergeActivityStats } = require('./activity-stats');
 
 // SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
 // db.js puts switchboard.db under it, and pointing userData there gives the
@@ -30,7 +32,7 @@ try { require('electron-reloader')(module, { watchRenderer: true }); } catch {};
 // LC_CTYPE when the launch environment has no locale. See pty-env.js.
 const { buildPtyEnv } = require('./pty-env');
 const cleanPtyEnv = buildPtyEnv(process.env);
-const { shouldStartFresh, shouldBlockArchivedSession } = require('./session-launch');
+const { shouldStartFresh, shouldBlockArchivedSession, selectPendingLaunchMatches } = require('./session-launch');
 const { createTerminalActivity } = require('./terminal-activity');
 
 // Shell profiles → shell-profiles.js
@@ -89,12 +91,18 @@ const {
 const dbModule = require('./db');
 
 const { getHarness, DEFAULT_HARNESS, transcriptPath, availableHarnesses, allHarnesses, progressBusyState,
-        harnessForFolder: getHarnessForFolder } = require('./harnesses');
+        parseStatusReport, readContextUsage, harnessForFolder: getHarnessForFolder } = require('./harnesses');
 const claudeHarness = getHarness(DEFAULT_HARNESS);
 const PROJECTS_DIR = claudeHarness.sessionsRoot();
 const PLANS_DIR = path.join(os.homedir(), '.claude', 'plans');
 const CLAUDE_DIR = path.join(os.homedir(), '.claude');
 const STATS_CACHE_PATH = path.join(CLAUDE_DIR, 'stats-cache.json');
+const ACTIVITY_STATS_CACHE_PATH = path.join(
+  process.env.SWITCHBOARD_DATA_DIR
+    ? path.resolve(process.env.SWITCHBOARD_DATA_DIR)
+    : path.join(os.homedir(), '.switchboard'),
+  'activity-stats-cache.json',
+);
 const MAX_BUFFER_SIZE = 256 * 1024;
 
 // Active PTY sessions
@@ -758,8 +766,7 @@ ipcMain.handle('save-plan', (_event, filePath, content) => {
   }
 });
 
-// --- IPC: get-stats ---
-ipcMain.handle('get-stats', () => {
+function readClaudeStatsCache() {
   if (!harnessEnabled(DEFAULT_HARNESS)) return null;
   try {
     if (!fs.existsSync(STATS_CACHE_PATH)) return null;
@@ -769,36 +776,67 @@ ipcMain.handle('get-stats', () => {
     console.error('Error reading stats cache:', err);
     return null;
   }
+}
+
+function buildCombinedStats(claudeStats) {
+  const { codex, agy } = collectHarnessStats({
+    codex: harnessEnabled('codex'),
+    agy: harnessEnabled('agy'),
+    cachePath: ACTIVITY_STATS_CACHE_PATH,
+  });
+  return mergeActivityStats({
+    claude: harnessEnabled(DEFAULT_HARNESS) ? claudeStats : null,
+    codex,
+    agy,
+  });
+}
+
+// --- IPC: get-stats ---
+ipcMain.handle('get-stats', () => {
+  return buildCombinedStats(readClaudeStatsCache());
 });
 
 // --- IPC: refresh-stats ---
 let statsRefreshInFlight = null;
 ipcMain.handle('refresh-stats', async () => {
-  if (!harnessEnabled(DEFAULT_HARNESS)) return { stats: null, usage: {} };
   if (statsRefreshInFlight) return statsRefreshInFlight;
 
   statsRefreshInFlight = (async () => {
-    const usagePromise = fetchAndTransformUsage().catch(() => ({}));
-    const result = await refreshStatsCache(STATS_CACHE_PATH, () => {
-      const globalSettings = getSetting('global') || {};
-      const profile = resolveShell(globalSettings.shellProfile || SETTING_DEFAULTS.shellProfile);
-      return runStatsCommand({
-        spawn: (...args) => pty.spawn(...args),
-        shell: profile.path,
-        args: shellArgs(profile.path, 'claude "/stats"', profile.args || []),
-        options: {
-          name: 'xterm-256color', cols: 120, rows: 40, cwd: os.homedir(),
-          env: {
-            ...cleanPtyEnv,
-            TERM: 'xterm-256color', COLORTERM: 'truecolor',
-            TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.6.6',
-            FORCE_COLOR: '3', ITERM_SESSION_ID: '1',
+    let claudeStats = null;
+    let statsError = null;
+    let usage = {};
+
+    if (harnessEnabled(DEFAULT_HARNESS)) {
+      const usagePromise = fetchAndTransformUsage().catch(() => ({}));
+      const result = await refreshStatsCache(STATS_CACHE_PATH, () => {
+        const globalSettings = getSetting('global') || {};
+        const profile = resolveShell(globalSettings.shellProfile || SETTING_DEFAULTS.shellProfile);
+        return runStatsCommand({
+          spawn: (...args) => pty.spawn(...args),
+          shell: profile.path,
+          args: shellArgs(profile.path, 'claude "/stats"', profile.args || []),
+          options: {
+            name: 'xterm-256color', cols: 120, rows: 40, cwd: os.homedir(),
+            env: {
+              ...cleanPtyEnv,
+              TERM: 'xterm-256color', COLORTERM: 'truecolor',
+              TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.6.6',
+              FORCE_COLOR: '3', ITERM_SESSION_ID: '1',
+            },
           },
-        },
+        });
       });
-    });
-    if (result.statsError) log.warn('Error refreshing stats:', result.statsError);
-    return { ...result, usage: await usagePromise || {} };
+      if (result.statsError) log.warn('Error refreshing stats:', result.statsError);
+      claudeStats = result.stats || null;
+      statsError = result.statsError || null;
+      usage = await usagePromise || {};
+    }
+
+    return {
+      stats: buildCombinedStats(claudeStats),
+      ...(statsError ? { statsError } : {}),
+      usage,
+    };
   })();
   try { return await statsRefreshInFlight; }
   finally { statsRefreshInFlight = null; }
@@ -825,6 +863,38 @@ ipcMain.handle('get-codex-usage', async () => {
   } catch (err) {
     log.error('Error fetching codex usage:', err);
     return {};
+  }
+});
+
+// --- IPC: get-agy-usage --- (Antigravity CLI account quota)
+ipcMain.handle('get-agy-usage', async () => {
+  if (!harnessEnabled('agy')) return {};
+  try {
+    return await agyAuth.fetchAndTransformUsage() || {};
+  } catch (err) {
+    log.error('Error fetching agy usage:', err);
+    return {};
+  }
+});
+
+// --- IPC: get-session-context --- (latest context window usage from transcript tail)
+ipcMain.handle('get-session-context', (_event, sessionId) => {
+  if (!sessionId) return null;
+  try {
+    const cached = getCachedSession(sessionId);
+    if (cached) return readContextUsage(cached);
+    const live = activeSessions.get(sessionId);
+    if (live && !live.isPlainTerminal) {
+      return readContextUsage({
+        sessionId: live.realSessionId || sessionId,
+        runtime: live.runtime || DEFAULT_HARNESS,
+        folder: live.projectFolder || null,
+      });
+    }
+    return null;
+  } catch (err) {
+    log.debug('[context] failed to read context usage:', err?.message || err);
+    return null;
   }
 });
 
@@ -1090,6 +1160,11 @@ const SETTING_DEFAULTS = {
   codexApproval: '',
   codexModel: '',
   codexEffort: '',
+  // Antigravity (`agy`) equivalents. Empty leaves the choice to agy's own config.
+  agyMode: '',
+  agyModel: '',
+  agyEffort: '',
+  agySandbox: false,
 };
 
 // --- Harness enablement ---
@@ -1112,7 +1187,7 @@ ipcMain.handle('get-harnesses', () => {
   const disabled = disabledHarnessIds();
   return allHarnesses()
     .filter(h => h.buildLaunchArgs)
-    .map(h => ({ id: h.id, label: h.label, enabled: !disabled.has(h.id) }));
+    .map(h => ({ id: h.id, label: h.label, enabled: !disabled.has(h.id), supportsFork: h.supportsFork !== false }));
 });
 
 // Codex's model catalog, for model suggestions and the per-model reasoning
@@ -1412,6 +1487,11 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
 
   let ptyProcess;
   let mcpServer = null;
+  let launchLogFile = null;
+  const hasInitialDims = Number.isInteger(sessionOptions?.cols) && sessionOptions.cols > 10
+    && Number.isInteger(sessionOptions?.rows) && sessionOptions.rows > 2;
+  const initialCols = hasInitialDims ? sessionOptions.cols : 120;
+  const initialRows = hasInitialDims ? sessionOptions.rows : 30;
   try {
     if (isPlainTerminal) {
       // Plain terminal: interactive login shell, no claude command
@@ -1425,16 +1505,22 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
       delete terminalEnv.CLAUDECODE;
       ptyProcess = pty.spawn(shell, shellArgs(shell, undefined, shellExtraArgs), {
         name: 'xterm-256color',
-        cols: 120,
-        rows: 30,
+        cols: initialCols,
+        rows: initialRows,
         cwd: isWsl ? os.homedir() : projectPath,
         env: terminalEnv,
       });
     } else {
+      // A harness like agy can identify its own newly created conversation via
+      // a per-tab --log-file when the user hasn't already passed one.
+      if (startFresh && !sessionOptions?.forkFrom && harness.launchLogFile && !/--log-file\b/.test(sessionOptions?.customArgs || '')) {
+        launchLogFile = harness.launchLogFile(sessionId);
+      }
+      const launchOptions = launchLogFile ? { ...(sessionOptions || {}), logFile: launchLogFile } : sessionOptions;
       // Argv is built by the harness and quoted here, so a value can never be
       // spliced into the command line as shell syntax.
       const cliArgs = harness.buildLaunchArgs({
-        sessionId, isNew: startFresh, options: sessionOptions,
+        sessionId, isNew: startFresh, options: launchOptions,
       });
 
       let claudeCmd = harness.binary;
@@ -1485,8 +1571,8 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
 
       ptyProcess = pty.spawn(shell, shellArgs(shell, claudeCmd, shellExtraArgs), {
         name: 'xterm-256color',
-        cols: 120,
-        rows: 30,
+        cols: initialCols,
+        rows: initialRows,
         cwd: isWsl ? os.homedir() : projectPath,
         // TERM_PROGRAM=iTerm.app: Claude Code checks this to decide whether to emit
         // OSC 9 notifications (e.g. "needs your attention"). Without it, the packaged
@@ -1502,7 +1588,7 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
   const session = {
     pty: ptyProcess, rendererAttached: true, exited: false,
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
-    projectPath, firstResize: true,
+    projectPath, firstResize: !hasInitialDims,
     projectFolder, knownJsonlFiles, sessionSlug,
     isPlainTerminal, runtime: runtimeId, forkFrom: sessionOptions?.forkFrom || null,
     // A plain terminal has no CLI to report a busy state, so one is derived
@@ -1523,12 +1609,14 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
     // does; cleared by resolvePendingLaunches when the transcript is matched.
     pendingLaunch: (harness?.needsIdDetection?.({ isNew: startFresh, options: sessionOptions })) ? {
       tag: harness.originatorTag ? harness.originatorTag(sessionId) : null,
+      logFile: launchLogFile,
       // A fork is identified by its parent, not by our env tag — codex copies
       // the originator from the thread being forked.
       forkFrom: sessionOptions?.forkFrom || null,
       projectPath,
       spawnedAt: Date.now(),
     } : null,
+    launchLogFile,
     mcpServer, _openedAt: Date.now(),
   };
   activeSessions.set(sessionId, session);
@@ -1626,6 +1714,50 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
               mainWindow.webContents.send('cli-busy-state', currentId, false);
             }
           }
+        } else if (code === '7501' && harness) {
+          // OSC 7501 Program Status Protocol (used by agy and compatible CLIs):
+          // structured state transitions (`working`, `blocked`, `idle`, `done`, `error`).
+          const report = parseStatusReport(m[2].slice(0, 4096));
+          if (report) {
+            session._titleBusy = report.state === 'busy';
+            const isBusy = report.state === 'busy';
+            const isIdle = report.state === 'idle' || report.state === 'attention';
+            log.debug(`[OSC 7501] session=${currentId} state=${report.rawState} mapped=${report.state} wasBusy=${!!session._cliBusy}`);
+
+            if (report.state === 'attention') {
+              if (!session._titleAttention) {
+                session._titleAttention = true;
+                const msg = report.message || report.title || `${harness.label} needs your attention`;
+                log.info(`[OSC 7501] session=${currentId} → ATTENTION "${msg}"`);
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                  mainWindow.webContents.send('terminal-notification', currentId, msg, 'attention');
+                }
+              }
+            } else {
+              session._titleAttention = false;
+            }
+
+            if (isBusy && !session._cliBusy) {
+              session._cliBusy = true;
+              session._oscIdle = false;
+              log.debug(`[OSC 7501] session=${currentId} → BUSY`);
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('cli-busy-state', currentId, true);
+              }
+            } else if (isIdle && session._cliBusy) {
+              session._cliBusy = false;
+              session._oscIdle = true;
+              log.debug(`[OSC 7501] session=${currentId} → IDLE`);
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('cli-busy-state', currentId, false);
+              }
+            }
+
+            if (report.rawState === 'done' && mainWindow && !mainWindow.isDestroyed()) {
+              const msg = report.message || report.title || 'Turn complete';
+              mainWindow.webContents.send('terminal-notification', currentId, msg, 'idle');
+            }
+          }
         }
       }
       // Parse iTerm2 OSC 9 sequences (terminated by BEL \x07 or ST \x1b\\)
@@ -1704,6 +1836,10 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
 
   ptyProcess.onExit(({ exitCode, signal }) => {
     session.exited = true;
+    if (session.launchLogFile) {
+      try { fs.unlinkSync(session.launchLogFile); } catch {}
+      session.launchLogFile = null;
+    }
     // Clean up MCP server
     const mcpId = session.realSessionId || sessionId;
     shutdownMcpServer(mcpId);
@@ -1919,34 +2055,27 @@ function startProjectsWatcher() {
  * sidebar row) follows session.realSessionId, exactly as fork detection does.
  */
 function resolvePendingLaunches(candidatePaths) {
-  for (const [tempId, session] of [...activeSessions]) {
-    if (session.exited || !session.pendingLaunch || session.realSessionId) continue;
-    const harness = getHarness(session.runtime);
-    if (!harness.matchesLaunch) continue;
-
-    for (const filePath of candidatePaths) {
-      const signals = harness.readLaunchSignals(filePath);
-      if (!harness.matchesLaunch(signals, session.pendingLaunch)) continue;
-      // Another live session already owns this transcript.
-      if (activeSessions.has(signals.sessionId)) continue;
-
-      const realId = signals.sessionId;
-      log.info(`[launch-detect] ${tempId} → ${realId} (originator=${signals.originator || 'none'})`);
-      session.realSessionId = realId;
-      session.pendingLaunch = null;
-      activeSessions.delete(tempId);
-      activeSessions.set(realId, session);
-      if (session.projectId) {
-        try {
-          moveSessionAssignment(tempId, realId);
-          rekeyPlanLinks(tempId, realId);
-        } catch (err) { log.error('[projects] assignment move failed', err); }
-      }
-      try { dbModule.rekeyScheduleSession(tempId, realId); } catch (err) { log.error('[schedule] rekey failed', err); }
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('session-detected', tempId, realId);
-      }
-      break;
+  const matches = selectPendingLaunchMatches(
+    [...activeSessions],
+    candidatePaths,
+    getHarness,
+    (id) => activeSessions.has(id),
+  );
+  for (const { tempId, session, realId, signals } of matches) {
+    log.info(`[launch-detect] ${tempId} → ${realId} (originator=${signals.originator || 'none'})`);
+    session.realSessionId = realId;
+    session.pendingLaunch = null;
+    activeSessions.delete(tempId);
+    activeSessions.set(realId, session);
+    if (session.projectId) {
+      try {
+        moveSessionAssignment(tempId, realId);
+        rekeyPlanLinks(tempId, realId);
+      } catch (err) { log.error('[projects] assignment move failed', err); }
+    }
+    try { dbModule.rekeyScheduleSession(tempId, realId); } catch (err) { log.error('[schedule] rekey failed', err); }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('session-detected', tempId, realId);
     }
   }
 }
@@ -2045,11 +2174,17 @@ function startHarnessWatchers() {
     try {
       const watcher = fs.watch(root, { recursive: true }, (_eventType, filename) => {
         if (!filename) return;
-        const parts = filename.split(path.sep);
-        // Transcripts sit at <YYYY>/<MM>/<DD>/<file>; anything shallower is a
-        // directory being created, which the next file event will cover.
-        if (parts.length < 4 || !parts[parts.length - 1].endsWith('.jsonl')) return;
-        pendingFolders.add(h.folderPrefix + parts.slice(0, 3).join('/'));
+        let folderKey = null;
+        if (h.folderFromWatchEvent) {
+          folderKey = h.folderFromWatchEvent(filename);
+        } else {
+          const parts = filename.split(path.sep);
+          if (parts.length >= 4 && parts[parts.length - 1].endsWith('.jsonl')) {
+            folderKey = h.folderPrefix + parts.slice(0, 3).join('/');
+          }
+        }
+        if (!folderKey) return;
+        pendingFolders.add(folderKey);
         if (debounceTimer) clearTimeout(debounceTimer);
         debounceTimer = setTimeout(flush, 500);
       });
@@ -2071,10 +2206,14 @@ function startHarnessWatchers() {
       let titleTimer = null;
       try {
         const titleWatcher = fs.watch(indexDir, (_eventType, filename) => {
-          if (filename && String(filename) !== indexName) return;
+          if (filename) {
+            const name = String(filename);
+            if (name !== indexName && name !== indexName + '-wal') return;
+          }
           if (titleTimer) clearTimeout(titleTimer);
           titleTimer = setTimeout(() => {
             titleTimer = null;
+            if (hasPendingLaunches()) sweepPendingLaunches();
             if (refreshHarnessTitles(h)) notifyRendererProjectsChanged('sessions');
           }, 300);
         });
