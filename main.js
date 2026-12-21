@@ -1418,6 +1418,10 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
   let ptyProcess;
   let mcpServer = null;
   let launchLogFile = null;
+  const hasInitialDims = Number.isInteger(sessionOptions?.cols) && sessionOptions.cols > 10
+    && Number.isInteger(sessionOptions?.rows) && sessionOptions.rows > 2;
+  const initialCols = hasInitialDims ? sessionOptions.cols : 120;
+  const initialRows = hasInitialDims ? sessionOptions.rows : 30;
   try {
     if (isPlainTerminal) {
       // Plain terminal: interactive login shell, no claude command
@@ -1431,8 +1435,8 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
       delete terminalEnv.CLAUDECODE;
       ptyProcess = pty.spawn(shell, shellArgs(shell, undefined, shellExtraArgs), {
         name: 'xterm-256color',
-        cols: 120,
-        rows: 30,
+        cols: initialCols,
+        rows: initialRows,
         cwd: isWsl ? os.homedir() : projectPath,
         env: terminalEnv,
       });
@@ -1497,8 +1501,8 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
 
       ptyProcess = pty.spawn(shell, shellArgs(shell, claudeCmd, shellExtraArgs), {
         name: 'xterm-256color',
-        cols: 120,
-        rows: 30,
+        cols: initialCols,
+        rows: initialRows,
         cwd: isWsl ? os.homedir() : projectPath,
         // TERM_PROGRAM=iTerm.app: Claude Code checks this to decide whether to emit
         // OSC 9 notifications (e.g. "needs your attention"). Without it, the packaged
@@ -1514,7 +1518,7 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
   const session = {
     pty: ptyProcess, rendererAttached: true, exited: false,
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
-    projectPath, firstResize: true,
+    projectPath, firstResize: !hasInitialDims,
     projectFolder, knownJsonlFiles, sessionSlug,
     isPlainTerminal, runtime: runtimeId, forkFrom: sessionOptions?.forkFrom || null,
     // A plain terminal has no CLI to report a busy state, so one is derived

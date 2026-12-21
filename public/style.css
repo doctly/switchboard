@@ -1485,7 +1485,7 @@ body { display: flex; flex-direction: column; }
 
 .terminal-container {
   position: absolute;
-  inset: -5px 20px 0 0;
+  inset: 0 20px 4px 8px;
   display: none;
   padding: 0;
   overflow: hidden;

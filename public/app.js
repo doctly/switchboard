@@ -1051,9 +1051,11 @@ async function launchNewSession(project, sessionOptions, { focus = true } = {}) 
   refreshSidebar();
 
   const entry = createTerminalEntry(session);
+  const initialDims = typeof measureTerminalDimensions === 'function' ? measureTerminalDimensions(entry) : null;
+  const launchOpts = initialDims ? { ...options, ...initialDims } : options;
 
   // Open terminal in main process with session options
-  const result = await window.api.openTerminal(sessionId, projectPath, true, Object.keys(options).length ? options : null);
+  const result = await window.api.openTerminal(sessionId, projectPath, true, Object.keys(launchOpts).length ? launchOpts : null);
   if (!result.ok) {
     entry.terminal.write(`\r\nError: ${result.error}\r\n`);
     entry.closed = true;
@@ -1146,9 +1148,10 @@ async function openSession(session, customOptions) {
 
   // Create new terminal entry (hidden until showSession)
   const entry = createTerminalEntry(session);
+  const initialDims = typeof measureTerminalDimensions === 'function' ? measureTerminalDimensions(entry) : null;
 
   // Open terminal in main process
-  const resumeOptions = { ...(customOptions || await resolveDefaultSessionOptions({ projectPath })) };
+  const resumeOptions = { ...(customOptions || await resolveDefaultSessionOptions({ projectPath })), ...(initialDims || {}) };
   // Which CLI to resume with. Main re-reads this from the cached row and only
   // trusts the hint for sessions it has never indexed.
   if (session.runtime) resumeOptions.runtime = session.runtime;

@@ -155,13 +155,43 @@ function isAtBottom(terminal) {
   return buf.viewportY >= buf.baseY;
 }
 
-// Fit terminal to container, subtracting 1 row to avoid partial-row clipping.
+// Fit terminal to container using exact proposed dimensions.
 function safeFit(entry) {
   const dims = entry.fitAddon.proposeDimensions();
-  if (dims && dims.rows > 1) {
+  if (dims && dims.cols > 1 && dims.rows > 1) {
     entry.terminal.resize(dims.cols, dims.rows);
   } else {
     entry.fitAddon.fit();
+  }
+}
+
+// Measure the container's fitted dimensions before spawning a PTY so TUIs like
+// agy start at the real terminal width instead of a hardcoded 120x30 fallback.
+function measureTerminalDimensions(entry) {
+  const el = entry?.element;
+  if (!el || !entry.fitAddon) return null;
+  const wasHidden = !el.classList.contains('visible') && getComputedStyle(el).display === 'none';
+  let prevVisibility, prevDisplay;
+  if (wasHidden) {
+    prevVisibility = el.style.visibility;
+    prevDisplay = el.style.display;
+    el.style.visibility = 'hidden';
+    el.style.display = 'block';
+  }
+  try {
+    const dims = entry.fitAddon.proposeDimensions();
+    if (dims && dims.cols > 10 && dims.rows > 2) {
+      entry.terminal.resize(dims.cols, dims.rows);
+      return { cols: dims.cols, rows: dims.rows };
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    if (wasHidden) {
+      el.style.display = prevDisplay;
+      el.style.visibility = prevVisibility;
+    }
   }
 }
 
@@ -451,7 +481,9 @@ function createTerminalEntry(session) {
     theme: TERMINAL_THEME,
     cursorBlink: false,
     scrollback: 10000,
-    convertEol: true,
+    // Leave bare LF untouched for agy's raw-mode TUI so vertical cursor moves
+    // don't snap back to column 0.
+    convertEol: session.runtime !== 'agy',
     allowProposedApi: true,
     // A TUI that turns on full mouse tracking (CSI ?1003h) makes xterm forward every
     // drag to the application, so normal text selection is dead. Terminal.app and
