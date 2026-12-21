@@ -308,7 +308,6 @@ function labelSidebarButtons(root) {
 }
 
 function installSidebarTooltips(root) {
-  labelSidebarButtons(root);
   const tooltip = document.createElement('div');
   tooltip.className = 'sidebar-tooltip';
   tooltip.setAttribute('aria-hidden', 'true');
