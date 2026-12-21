@@ -36,7 +36,13 @@ async function render({ stats = null, statsError = null, usage = {}, codexUsage 
   context.buildStatsSummary = () => {};
   context.buildUsageSection = (value, { runtime }) => rendered.usage.push({ runtime, value });
   await context.loadStats();
-  return { body, rendered, error: body.children.find(child => child.className === 'stats-refresh-error') };
+  return {
+    body,
+    rendered,
+    error: body.children.find(child => child.className === 'stats-refresh-error'),
+    notice: body.children.find(child => child.className === 'stats-notice'),
+    formatStatsSourcesNotice: context.formatStatsSourcesNotice,
+  };
 }
 
 test('failed refresh keeps cached charts and both independent usage panels visible', async () => {
@@ -74,4 +80,28 @@ test('a failed cache fallback still clears the spinner and displays the error', 
   const { body, error } = await render({ reject: true, rejectCache: true });
   assert.match(error.textContent, /Could not refresh stats/);
   assert.equal(body.children.some(child => child.className === 'stats-spinner'), false);
+});
+
+test('stats notice lists every contributing source accurately', async () => {
+  const stats = {
+    lastComputedDate: '2026-12-21',
+    sources: [
+      { id: 'claude', label: 'Claude', kind: 'cache', lastUpdated: '2026-12-20' },
+      { id: 'codex', label: 'Codex', kind: 'transcripts', lastUpdated: '2026-12-21' },
+      { id: 'agy', label: 'Antigravity', kind: 'transcripts', lastUpdated: '2026-12-21' },
+    ],
+  };
+  const { notice, formatStatsSourcesNotice } = await render({ stats });
+  assert.match(
+    notice.innerHTML,
+    /Activity sourced from Claude’s stats cache \(last updated 2026-12-20\), Codex transcripts, and Antigravity transcripts\./,
+  );
+  assert.equal(
+    formatStatsSourcesNotice({ sources: [{ id: 'codex', label: 'Codex', kind: 'transcripts' }, { id: 'agy', label: 'Antigravity', kind: 'transcripts' }] }),
+    'Activity sourced from Codex transcripts and Antigravity transcripts.',
+  );
+  assert.equal(
+    formatStatsSourcesNotice({ lastComputedDate: '2026-12-20' }),
+    'Activity sourced from Claude’s stats cache (last updated 2026-12-20).',
+  );
 });

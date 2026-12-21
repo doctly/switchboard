@@ -75,9 +75,15 @@ async function loadStats() {
     buildHeatmap(dailyMap);
     buildDailyBarChart(stats);
     buildStatsSummary(stats, dailyMap);
+
+    const notice = document.createElement('div');
+    notice.className = 'stats-notice';
+    const sourceText = formatStatsSourcesNotice(stats);
+    notice.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:-2px;margin-right:6px;flex-shrink:0"><circle cx="8" cy="8" r="7"/><line x1="8" y1="5" x2="8" y2="9"/><circle cx="8" cy="11.5" r="0.5" fill="currentColor" stroke="none"/></svg>${escapeHtml(sourceText)}`;
+    statsViewerBody.appendChild(notice);
   }
 
-  // Build usage section below charts (from /usage output)
+  // Build usage section below charts (from live per-CLI usage APIs)
   if (Object.keys(usage).length) {
     buildUsageSection(usage, { runtime: 'claude', title: 'Claude Rate Limits' });
   }
@@ -98,14 +104,26 @@ async function loadStats() {
       refetch: () => window.api.getAgyUsage(),
     });
   }
+}
 
-  if (stats) {
-    const notice = document.createElement('div');
-    notice.className = 'stats-notice';
-    const lastDate = stats.lastComputedDate || 'unknown';
-    notice.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:-2px;margin-right:6px;flex-shrink:0"><circle cx="8" cy="8" r="7"/><line x1="8" y1="5" x2="8" y2="9"/><circle cx="8" cy="11.5" r="0.5" fill="currentColor" stroke="none"/></svg>Data sourced from Claude\u2019s stats cache (last updated ${escapeHtml(lastDate)}).`;
-    statsViewerBody.appendChild(notice);
+function formatStatsSourcesNotice(stats) {
+  const sources = Array.isArray(stats?.sources) && stats.sources.length ? stats.sources : null;
+  if (!sources) {
+    const lastDate = stats?.lastComputedDate || 'unknown';
+    return `Activity sourced from Claude\u2019s stats cache (last updated ${lastDate}).`;
   }
+  const parts = sources.map(src => {
+    if (src.kind === 'cache') {
+      const updated = src.lastUpdated ? ` (last updated ${src.lastUpdated})` : '';
+      return `${src.label}\u2019s stats cache${updated}`;
+    }
+    return `${src.label} transcripts`;
+  });
+  let list;
+  if (parts.length === 1) list = parts[0];
+  else if (parts.length === 2) list = `${parts[0]} and ${parts[1]}`;
+  else list = `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`;
+  return `Activity sourced from ${list}.`;
 }
 
 /**
@@ -116,9 +134,12 @@ async function loadStats() {
  * being signed out should not blank the other.
  */
 function buildUsageSection(usage, { runtime = 'claude', title: titleText = 'Rate Limits', refetch = () => window.api.getUsage() } = {}) {
-  // Remove existing usage container if present (for refresh)
+  // Replace existing panel in place on refresh so runtime order stays stable.
   const existing = statsViewerBody.querySelector('.usage-container-' + runtime);
-  if (existing) existing.remove();
+  const mount = (node) => {
+    if (existing) existing.replaceWith(node);
+    else statsViewerBody.appendChild(node);
+  };
 
   const container = document.createElement('div');
   container.className = 'usage-container usage-container-' + runtime;
@@ -166,9 +187,7 @@ function buildUsageSection(usage, { runtime = 'claude', title: titleText = 'Rate
       notice.textContent = usage.message || 'Could not fetch usage data.';
     }
     container.appendChild(notice);
-    const statsNotice = statsViewerBody.querySelector('.stats-notice');
-    if (statsNotice) statsViewerBody.insertBefore(container, statsNotice);
-    else statsViewerBody.appendChild(container);
+    mount(container);
     return;
   }
 
@@ -240,10 +259,7 @@ function buildUsageSection(usage, { runtime = 'claude', title: titleText = 'Rate
     container.appendChild(meta);
   }
 
-  // Insert before the stats notice footer if it exists, otherwise append
-  const statsNotice = statsViewerBody.querySelector('.stats-notice');
-  if (statsNotice) statsViewerBody.insertBefore(container, statsNotice);
-  else statsViewerBody.appendChild(container);
+  mount(container);
 }
 
 function buildDailyBarChart(stats) {
@@ -509,24 +525,73 @@ function buildStatsSummary(stats, dailyMap) {
     { value: longestStreak + 'd', label: 'Longest Streak' },
   ];
 
-  for (const [model, usage] of Object.entries(models)) {
-    const shortName = model.replace(/^claude-/, '').replace(/-\d{8}$/, '');
-    const tokens = (usage?.inputTokens || 0) + (usage?.outputTokens || 0);
-    const label = shortName;
-    // Format token count in millions/thousands
-    let valueStr;
-    if (tokens >= 1e9) valueStr = (tokens / 1e9).toFixed(1) + 'B';
-    else if (tokens >= 1e6) valueStr = (tokens / 1e6).toFixed(1) + 'M';
-    else if (tokens >= 1e3) valueStr = (tokens / 1e3).toFixed(1) + 'K';
-    else valueStr = tokens.toLocaleString();
-    cards.push({ value: valueStr, label: label + ' tokens' });
-  }
+  const formatTokens = (tokens) => {
+    if (tokens >= 1e9) return (tokens / 1e9).toFixed(1) + 'B';
+    if (tokens >= 1e6) return (tokens / 1e6).toFixed(1) + 'M';
+    if (tokens >= 1e3) return (tokens / 1e3).toFixed(1) + 'K';
+    return tokens.toLocaleString();
+  };
 
-  for (const card of cards) {
+  const modelEntries = Object.entries(models)
+    .map(([model, usage]) => ({
+      model,
+      label: model.replace(/^claude-/, '').replace(/-\d{8}$/, '') + ' tokens',
+      tokens: (usage?.inputTokens || 0) + (usage?.outputTokens || 0),
+    }))
+    .filter(e => e.tokens > 0)
+    .sort((a, b) => b.tokens - a.tokens);
+
+  const appendCard = ({ value, label }) => {
     const el = document.createElement('div');
     el.className = 'stat-card';
-    el.innerHTML = `<span class="stat-card-value">${escapeHtml(card.value)}</span><span class="stat-card-label">${escapeHtml(card.label)}</span>`;
+    el.innerHTML = `<span class="stat-card-value">${escapeHtml(value)}</span><span class="stat-card-label">${escapeHtml(label)}</span>`;
     summaryEl.appendChild(el);
+  };
+
+  for (const card of cards) appendCard(card);
+
+  // Show up to 8 model cards initially (always ensuring the top model from each
+  // family — Claude, Codex/GPT, Gemini/Antigravity — is represented) and fold
+  // the long tail into an expandable card so Rate Limits stay easy to reach.
+  const MAX_INITIAL_MODELS = 8;
+  let visibleModels = modelEntries;
+  let hiddenModels = [];
+  if (modelEntries.length > MAX_INITIAL_MODELS) {
+    const familyOf = (name) => {
+      if (name.startsWith('claude-')) return 'claude';
+      if (name.startsWith('gemini-') || name === 'antigravity') return 'agy';
+      return 'codex';
+    };
+    const picked = new Set();
+    for (const family of ['claude', 'codex', 'agy']) {
+      const top = modelEntries.find(e => familyOf(e.model) === family);
+      if (top) picked.add(top);
+    }
+    for (const entry of modelEntries) {
+      if (picked.size >= MAX_INITIAL_MODELS - 1) break;
+      picked.add(entry);
+    }
+    visibleModels = modelEntries.filter(e => picked.has(e));
+    hiddenModels = modelEntries.filter(e => !picked.has(e));
+  }
+
+  for (const entry of visibleModels) {
+    appendCard({ value: formatTokens(entry.tokens), label: entry.label });
+  }
+
+  if (hiddenModels.length) {
+    const restTokens = hiddenModels.reduce((sum, e) => sum + e.tokens, 0);
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'stat-card stat-card-toggle';
+    moreBtn.innerHTML = `<span class="stat-card-value">${escapeHtml(formatTokens(restTokens))}</span><span class="stat-card-label">+${hiddenModels.length} more models</span>`;
+    moreBtn.addEventListener('click', () => {
+      moreBtn.remove();
+      for (const entry of hiddenModels) {
+        appendCard({ value: formatTokens(entry.tokens), label: entry.label });
+      }
+    });
+    summaryEl.appendChild(moreBtn);
   }
 
   statsViewerBody.appendChild(summaryEl);

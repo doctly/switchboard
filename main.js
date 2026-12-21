@@ -12,6 +12,7 @@ const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const { readHead } = require('./jsonl-scan');
 const codexAuth = require('./codex-auth');
 const agyAuth = require('./agy-auth');
+const { collectHarnessStats, mergeActivityStats } = require('./activity-stats');
 
 // SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
 // db.js puts switchboard.db under it, and pointing userData there gives the
@@ -96,6 +97,12 @@ const PROJECTS_DIR = claudeHarness.sessionsRoot();
 const PLANS_DIR = path.join(os.homedir(), '.claude', 'plans');
 const CLAUDE_DIR = path.join(os.homedir(), '.claude');
 const STATS_CACHE_PATH = path.join(CLAUDE_DIR, 'stats-cache.json');
+const ACTIVITY_STATS_CACHE_PATH = path.join(
+  process.env.SWITCHBOARD_DATA_DIR
+    ? path.resolve(process.env.SWITCHBOARD_DATA_DIR)
+    : path.join(os.homedir(), '.switchboard'),
+  'activity-stats-cache.json',
+);
 const MAX_BUFFER_SIZE = 256 * 1024;
 
 // Active PTY sessions
@@ -759,8 +766,7 @@ ipcMain.handle('save-plan', (_event, filePath, content) => {
   }
 });
 
-// --- IPC: get-stats ---
-ipcMain.handle('get-stats', () => {
+function readClaudeStatsCache() {
   if (!harnessEnabled(DEFAULT_HARNESS)) return null;
   try {
     if (!fs.existsSync(STATS_CACHE_PATH)) return null;
@@ -770,36 +776,67 @@ ipcMain.handle('get-stats', () => {
     console.error('Error reading stats cache:', err);
     return null;
   }
+}
+
+function buildCombinedStats(claudeStats) {
+  const { codex, agy } = collectHarnessStats({
+    codex: harnessEnabled('codex'),
+    agy: harnessEnabled('agy'),
+    cachePath: ACTIVITY_STATS_CACHE_PATH,
+  });
+  return mergeActivityStats({
+    claude: harnessEnabled(DEFAULT_HARNESS) ? claudeStats : null,
+    codex,
+    agy,
+  });
+}
+
+// --- IPC: get-stats ---
+ipcMain.handle('get-stats', () => {
+  return buildCombinedStats(readClaudeStatsCache());
 });
 
 // --- IPC: refresh-stats ---
 let statsRefreshInFlight = null;
 ipcMain.handle('refresh-stats', async () => {
-  if (!harnessEnabled(DEFAULT_HARNESS)) return { stats: null, usage: {} };
   if (statsRefreshInFlight) return statsRefreshInFlight;
 
   statsRefreshInFlight = (async () => {
-    const usagePromise = fetchAndTransformUsage().catch(() => ({}));
-    const result = await refreshStatsCache(STATS_CACHE_PATH, () => {
-      const globalSettings = getSetting('global') || {};
-      const profile = resolveShell(globalSettings.shellProfile || SETTING_DEFAULTS.shellProfile);
-      return runStatsCommand({
-        spawn: (...args) => pty.spawn(...args),
-        shell: profile.path,
-        args: shellArgs(profile.path, 'claude "/stats"', profile.args || []),
-        options: {
-          name: 'xterm-256color', cols: 120, rows: 40, cwd: os.homedir(),
-          env: {
-            ...cleanPtyEnv,
-            TERM: 'xterm-256color', COLORTERM: 'truecolor',
-            TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.6.6',
-            FORCE_COLOR: '3', ITERM_SESSION_ID: '1',
+    let claudeStats = null;
+    let statsError = null;
+    let usage = {};
+
+    if (harnessEnabled(DEFAULT_HARNESS)) {
+      const usagePromise = fetchAndTransformUsage().catch(() => ({}));
+      const result = await refreshStatsCache(STATS_CACHE_PATH, () => {
+        const globalSettings = getSetting('global') || {};
+        const profile = resolveShell(globalSettings.shellProfile || SETTING_DEFAULTS.shellProfile);
+        return runStatsCommand({
+          spawn: (...args) => pty.spawn(...args),
+          shell: profile.path,
+          args: shellArgs(profile.path, 'claude "/stats"', profile.args || []),
+          options: {
+            name: 'xterm-256color', cols: 120, rows: 40, cwd: os.homedir(),
+            env: {
+              ...cleanPtyEnv,
+              TERM: 'xterm-256color', COLORTERM: 'truecolor',
+              TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.6.6',
+              FORCE_COLOR: '3', ITERM_SESSION_ID: '1',
+            },
           },
-        },
+        });
       });
-    });
-    if (result.statsError) log.warn('Error refreshing stats:', result.statsError);
-    return { ...result, usage: await usagePromise || {} };
+      if (result.statsError) log.warn('Error refreshing stats:', result.statsError);
+      claudeStats = result.stats || null;
+      statsError = result.statsError || null;
+      usage = await usagePromise || {};
+    }
+
+    return {
+      stats: buildCombinedStats(claudeStats),
+      ...(statsError ? { statsError } : {}),
+      usage,
+    };
   })();
   try { return await statsRefreshInFlight; }
   finally { statsRefreshInFlight = null; }

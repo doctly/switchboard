@@ -2150,7 +2150,9 @@ body { display: flex; flex-direction: column; }
 .stats-notice {
   font-size: 12px;
   color: #606078;
-  margin-top: 24px;
+  margin-top: 16px;
+  margin-bottom: 12px;
+  max-width: 900px;
   padding: 10px 14px;
   background: rgba(255,255,255,0.03);
   border: 1px solid rgba(255,255,255,0.06);
@@ -2319,6 +2321,19 @@ body { display: flex; flex-direction: column; }
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.stat-card-toggle {
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  border-style: dashed;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.stat-card-toggle:hover {
+  background: rgba(255,255,255,0.06);
+  border-color: rgba(255,255,255,0.16);
 }
 
 .stat-card-value {
