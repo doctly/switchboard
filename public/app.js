@@ -2,6 +2,7 @@ const statusBarInfo = document.getElementById('status-bar-info');
 const statusBarActivity = document.getElementById('status-bar-activity');
 const terminalsEl = document.getElementById('terminals');
 const sidebarContent = document.getElementById('sidebar-content');
+const refreshSidebarTooltip = installSidebarTooltips(sidebarContent);
 const plansContent = document.getElementById('plans-content');
 const placeholder = document.getElementById('placeholder');
 const archiveToggle = document.getElementById('archive-toggle');
